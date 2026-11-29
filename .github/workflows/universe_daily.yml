@@ -23,14 +23,14 @@ jobs:
         python-version: '3.12'
         cache: pip
     - run: pip install -e .
-    - name: 오늘 몫이 끝났는가 · 장 시작 전에 끝날 수 있는가
+    - name: 오늘 아직 미완료이며 자정 전에 끝날 수 있는가
       id: gate
-      run: python -m src.db.job_runs gate --job universe_daily --timeout-minutes 185 --gate-output "$GITHUB_OUTPUT"
+      run: python -m src.db.job_runs gate --job universe_daily --timeout-minutes 215 --gate-output "$GITHUB_OUTPUT"
   refresh:
     needs: gate
     if: needs.gate.outputs.skip != 'true'
     runs-on: ubuntu-latest
-    timeout-minutes: 180
+    timeout-minutes: 210
     env:
       OPENDART_API_KEY: ${{ secrets.OPENDART_API_KEY }}
       SUPABASE_URL: ${{ secrets.SUPABASE_URL }}
@@ -78,8 +78,6 @@ jobs:
       run: python -m src.collectors.consensus_run --save
     - name: 스크리닝 재계산
       run: python -m src.screener.run --save
-    - name: 정밀 재무 반영 스크리닝
-      run: python -m src.screener.run --save
     - name: 분기말·주간 주가
       continue-on-error: true
       run: python -m src.collectors.quarter_prices --save
@@ -100,6 +98,7 @@ jobs:
 'on':
   schedule:
   - cron: 0 7 * * 1-5
+  - cron: 45 10 * * 1-5
   workflow_dispatch:
     inputs:
       trigger:

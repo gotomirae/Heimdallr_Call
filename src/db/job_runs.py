@@ -4,13 +4,14 @@
     python -m src.db.job_runs gate --job universe_daily --timeout-minutes 90 --gate-output "$GITHUB_OUTPUT"
     python -m src.db.job_runs done --job universe_daily
 
-★ 게이트는 두 가지를 본다.
+★ 게이트는 오늘 완료 여부와 실행 시간대를 확인한다.
   ① 오늘(KST) 이미 완료됐는가 → skip
   ② 지금 시작하면 **장 시작(09:00 KST) 전에 끝날 수 있는가** → 못 끝나면 skip(평일만)
      `price_run`은 시작 시각의 러너 날짜(UTC)로 라벨을 고정한다. 06:00 시작 실행이 09:00을 넘기면
      장중가가 **어제 날짜의 종가**로 저장되고, 09:00 이후 시작하면 오늘 날짜의 종가가 된다(T217).
      에러 없이 다음 정상 실행이 덮을 때까지 그대로 읽힌다. 16:00 KST 이후는 확정 종가라 안전하다.
-★ 판정 실패(표 없음·DB 장애)는 skip=false(= 그냥 돈다) — 표식은 비용 절감이지 정합성 방어선이 아니다.
+  ③ 자정을 넘길 수 있는 실행은 다음 거래일에 맡긴다. 실행 도중 날짜가 바뀌면 일부 저장값과 표식의 날짜가 갈린다.
+★ 완료 여부를 조회하지 못하거나 표식을 저장하지 못한 실행은 실패로 남긴다.
 """
 
 from __future__ import annotations
@@ -50,6 +51,9 @@ def gate_decision(complete: bool, now: datetime, timeout_minutes: int) -> tuple[
         return True, "오늘 이미 완료"
     if unsafe_start(now, timeout_minutes):
         return True, f"지금 시작하면 {timeout_minutes}분 안에 장중에 걸린다 — 16:00 KST 이후 재시도에 맡긴다"
+    local = now.astimezone(KST)
+    if (local + timedelta(minutes=timeout_minutes)).date() != local.date():
+        return True, f"지금 시작하면 {timeout_minutes}분 안에 KST 자정을 넘길 수 있다"
     return False, "실행"
 
 
@@ -89,7 +93,7 @@ def gate(job: str, timeout_minutes: int, output: str | None) -> int:
     try:
         complete = is_complete(job, day)
     except Exception as exc:
-        print(f"⚠ {TABLE} 조회 실패({type(exc).__name__}) — 완료 여부 모름으로 진행")
+        print(f"⚠ {TABLE} 조회 실패({type(exc).__name__}) — 완료 여부를 확인할 수 없어 중단")
         # No duplicate whole-universe refresh when the durable completion ledger is unavailable.
         if output:
             with open(output, "a", encoding="utf-8") as stream:
@@ -108,9 +112,8 @@ def done(job: str, detail: dict | None = None) -> int:
     try:
         mark_complete(job, day, detail)
     except Exception as exc:
-        # 표식 실패가 잡을 실패로 만들면 안 된다 — 본 작업은 끝났다. 다음 예비 실행이 한 번 더 돌 뿐이다.
         print(f"⚠ {TABLE} 완료 표식 실패({type(exc).__name__}) — docs/migrations/cron_universe_daily.sql 적용 확인")
-        return 0
+        return 1
     print(f"✓ {job} · run_day {day} 완료 표식")
     return 0
 

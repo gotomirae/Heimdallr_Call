@@ -186,7 +186,7 @@ def test_order_marker_does_not_hide_missing_saved_period(monkeypatch):
               "fiscal_year": 2026, "fiscal_quarter": 2}
     saved = {"rcept_no": filing["rcept_no"], "fiscal_year": None,
              "fiscal_quarter": None,
-             "sections": {"공시 수주지표 확인": ORDER_METRIC_MARKER}}
+             "order_marker": ORDER_METRIC_MARKER}
     tables = {"earnings_disclosures": [filing], "disclosure_excerpts": [saved]}
     monkeypatch.setattr(excerpt_run, "select_all", lambda table, *a, **k: tables[table])
     monkeypatch.setattr(excerpt_run, "attractiveness_rank", lambda: {})

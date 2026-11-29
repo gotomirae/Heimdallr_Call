@@ -76,12 +76,12 @@ def test_gate_fails_closed_when_completion_ledger_unavailable(monkeypatch, tmp_p
     assert out.read_text(encoding="utf-8").strip() == "skip=true"
 
 
-def test_done_never_fails_the_job(monkeypatch):
+def test_done_fails_when_completion_cannot_be_written(monkeypatch):
     def _down(*a, **k):
         raise ConnectionError("no table")
 
     monkeypatch.setattr(job_runs, "mark_complete", _down)
-    assert job_runs.done("universe_daily") == 0
+    assert job_runs.done("universe_daily") == 1
 
 
 # ═══ SQL ↔ 워크플로 정합 ════════════════════════════════════════════
@@ -117,8 +117,19 @@ def test_pg_cron_slots_are_outside_market_hours():
 
 def test_indicator_schedule_is_1600_kst_with_runtime_calendar():
     on = _spec().get("on") or _spec().get(True)
-    assert on["schedule"] == [{"cron": "0 7 * * 1-5"}]
+    assert on["schedule"] == [{"cron": "0 7 * * 1-5"}, {"cron": "45 10 * * 1-5"}]
     assert "src.db.job_runs gate" in str(_spec()["jobs"]["gate"])
+
+
+def test_evening_retry_only_starts_with_enough_time_before_midnight():
+    assert job_runs.gate_decision(False, _at("2026-11-27 19:45"), 215)[0] is False
+    assert job_runs.gate_decision(True, _at("2026-11-27 19:45"), 215)[0] is True
+    assert job_runs.gate_decision(False, _at("2026-11-27 20:25"), 215)[0] is True
+
+
+def test_daily_workflow_runs_screening_once():
+    steps = _spec()["jobs"]["refresh"]["steps"]
+    assert sum("src.screener.run --save" in step.get("run", "") for step in steps) == 1
 
 
 def test_dispatched_inputs_are_declared():

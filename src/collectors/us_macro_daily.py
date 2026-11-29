@@ -5,14 +5,17 @@ from __future__ import annotations
 
 import argparse
 import json
+import math
 import re
 from datetime import datetime, time, timedelta, timezone
 from email.utils import parsedate_to_datetime
+from functools import lru_cache
 from pathlib import Path
 from urllib.parse import urljoin, urlparse
 from xml.etree import ElementTree
 from zoneinfo import ZoneInfo
 
+import holidays
 import httpx
 from bs4 import BeautifulSoup
 
@@ -166,6 +169,11 @@ def comparison_start(now: datetime) -> str:
             day = day - timedelta(days=1)
 
 
+@lru_cache(maxsize=None)
+def us_market_holidays(year: int):
+    return holidays.financial_holidays("NYSE", years=year, expand=False)
+
+
 def parse_yahoo_chart(payload: dict, *, now: datetime, market_tz: ZoneInfo = NEW_YORK, full_year: bool = False) -> dict:
     """완료된 최근 두 거래일 종가로 전일 수익률을 계산한다."""
     result = (payload.get("chart") or {}).get("result") or []
@@ -180,12 +188,18 @@ def parse_yahoo_chart(payload: dict, *, now: datetime, market_tz: ZoneInfo = NEW
         else time(16, US_MACRO_MARKET_CLOSE_GRACE_MINUTES)
     )
     completed_through = local_now.date() if local_now.time() >= close_time else local_now.date() - timedelta(days=1)
-    measured = [
-        (datetime.fromtimestamp(int(timestamp), market_tz).date().isoformat(), float(close))
-        for timestamp, close in zip(timestamps, quotes)
-        if close is not None and float(close) > 0
-        and datetime.fromtimestamp(int(timestamp), market_tz).date() <= completed_through
-    ]
+    measured = []
+    for timestamp, close in zip(timestamps, quotes):
+        day = datetime.fromtimestamp(int(timestamp), market_tz).date()
+        if close is None or day > completed_through:
+            continue
+        value = float(close)
+        if not math.isfinite(value) or value <= 0:
+            continue
+        # SC: a holiday row from one US index cannot invalidate the whole snapshot.
+        if market_tz.key == NEW_YORK.key and (day.weekday() >= 5 or day in us_market_holidays(day.year)):
+            continue
+        measured.append((day.isoformat(), value))
     if len(measured) < 2:
         raise ValueError("Yahoo chart 완료 거래일 2일 미만")
     (previous_day, previous), (day, close) = measured[-2:]

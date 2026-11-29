@@ -171,7 +171,7 @@ def test_collector_fetches_correction_once_then_stops(monkeypatch):
     monkeypatch.setattr(excerpt_run, "attractiveness_rank", lambda: {})
     assert excerpt_run.targets(10, ["000001"]) == [new]
     from src.collectors.dart_excerpt import ORDER_METRIC_MARKER
-    tables["disclosure_excerpts"].append({**new, "sections": {"공시 수주지표 확인": ORDER_METRIC_MARKER}})
+    tables["disclosure_excerpts"].append({**new, "order_marker": ORDER_METRIC_MARKER})
     assert excerpt_run.targets(10, ["000001"]) == []
 
 
@@ -185,9 +185,7 @@ def test_attachment_correction_does_not_replace_periodic_business_body(monkeypat
     monkeypatch.setattr(excerpt_run, "select_all", lambda table, *a, **k: tables[table])
     monkeypatch.setattr(excerpt_run, "attractiveness_rank", lambda: {})
     assert excerpt_run.targets(10, ["140670"]) == [original]
-    tables["disclosure_excerpts"] = [{**original, "sections": {
-        "공시 수주지표 확인": excerpt_run.ORDER_METRIC_MARKER,
-    }}]
+    tables["disclosure_excerpts"] = [{**original, "order_marker": excerpt_run.ORDER_METRIC_MARKER}]
     assert excerpt_run.targets(10, ["140670"]) == []
 
 
@@ -254,9 +252,8 @@ def test_order_history_backfill_round_robins_period_depth(monkeypatch):
          "rcept_no": f"2026{quarter}{code}", "report_nm": "분기보고서", "disclosed_at": f"2026-0{quarter + 3}-15"}
         for code in ("000001", "000002") for quarter in (1, 2)
     ]
-    latest_done = {"rcept_no": "20262000001", "fiscal_year": 2026, "fiscal_quarter": 2, "sections": {
-        "공시 수주지표 확인": excerpt_run.ORDER_METRIC_MARKER,
-    }}
+    latest_done = {"rcept_no": "20262000001", "fiscal_year": 2026, "fiscal_quarter": 2,
+                   "order_marker": excerpt_run.ORDER_METRIC_MARKER}
     tables = {"earnings_disclosures": rows, "disclosure_excerpts": [latest_done], "screen_results": []}
     monkeypatch.setattr(excerpt_run, "select_all", lambda table, *a, **k: tables[table])
     monkeypatch.setattr(excerpt_run, "attractiveness_rank", lambda: {"000001": 90, "000002": 80})
