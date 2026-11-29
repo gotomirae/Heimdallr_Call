@@ -84,17 +84,19 @@ def targets(
             period = verified_report_period(row["report_nm"], annuals)
             if period:
                 row["_order_period"] = period
-    # 완료 표식은 접수번호별로 본다. 같은 분기의 정정공시는 새 접수번호라 다시 받는다.
+    # SC: 완료 비교에는 JSON 키 두 개만 필요하다. 큰 발췌 전체를 페이지마다 전송하지 않는다.
     completed = {
         r["rcept_no"]: r
         for r in select_all(
-            "disclosure_excerpts", "rcept_no,sections,fiscal_year,fiscal_quarter"
+            "disclosure_excerpts",
+            'rcept_no,fiscal_year,fiscal_quarter,order_marker:sections->>"공시 수주지표 확인",'
+            'order_period:sections->"공시 보고기간"',
+            order="rcept_no",
         )
-        if isinstance(r.get("sections"), dict)
-        and r["sections"].get("공시 수주지표 확인") == ORDER_METRIC_MARKER
+        if r.get("order_marker") == ORDER_METRIC_MARKER
     }
     have = {row["rcept_no"] for row in disclosures if row["rcept_no"] in completed and
-            (completed[row["rcept_no"]]["sections"].get("공시 보고기간") == row["_order_period"]
+            (completed[row["rcept_no"]].get("order_period") == row["_order_period"]
              if row.get("_order_period") else
              all(completed[row["rcept_no"]].get(key) == row.get(key)
                  for key in ("fiscal_year", "fiscal_quarter")))}

@@ -107,6 +107,21 @@ def test_korea_market_accepts_today_only_from_1600_kst():
     assert after["date"] == "2026-09-29"
 
 
+def test_us_holiday_vendor_row_does_not_become_a_trading_close():
+    ny = ZoneInfo("America/New_York")
+    payload = {"chart": {"result": [{
+        "timestamp": [int(datetime(2026, 11, day, 9, 30, tzinfo=ny).timestamp()) for day in (24, 25, 26, 27)],
+        "indicators": {"quote": [{"close": [100, 104, 300, 106]}]},
+    }]}}
+    on_holiday = parse_yahoo_chart(payload, now=datetime(2026, 11, 26, 18, tzinfo=ny))
+    after_friday = parse_yahoo_chart(payload, now=datetime(2026, 11, 27, 18, tzinfo=ny))
+    assert on_holiday["date"] == "2026-11-25"
+    assert on_holiday["changePct"] == 4.0
+    assert after_friday["date"] == "2026-11-27"
+    assert after_friday["changePct"] == 1.92  # 106 / 104 - 1
+    assert [row["date"] for row in after_friday["history"]] == ["2026-11-24", "2026-11-25", "2026-11-27"]
+
+
 def test_fed_rss_prefers_latest_fomc_statement_over_discount_minutes():
     rss = """<rss><channel>
       <item><title>Minutes of discount meetings</title><link>https://www.federalreserve.gov/one</link><pubDate>Tue, 25 Aug 2026 18:00:00 GMT</pubDate></item>
