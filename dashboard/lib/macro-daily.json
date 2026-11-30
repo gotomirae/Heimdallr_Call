@@ -1,8 +1,8 @@
 {
   "source": "미국·한국 전 거래일 종가: Yahoo Finance·TradingView · 통화정책: Federal Reserve · 글로벌: IMF",
-  "checkedAt": "2026-11-29 21:25 KST",
+  "checkedAt": "2026-11-30 18:44 KST",
   "marketDate": "2026-11-27",
-  "koreaMarketDate": "2026-11-27",
+  "koreaMarketDate": "2026-11-30",
   "items": [
     {
       "title": "미국 2026-11-27 전 거래일 종가 · TradingView",
@@ -17,7 +17,7 @@
     {
       "title": "Fear & Greed Index · 시장 심리",
       "url": "https://fearandgreedgraph.com/",
-      "publishedAt": "2026-11-27"
+      "publishedAt": "2026-11-30"
     },
     {
       "title": "미 연준 FOMC 성명 (2026-10-28)",
@@ -2323,14 +2323,10 @@
       ]
     },
     "kospi": {
-      "date": "2026-11-27",
-      "close": 4915.68,
-      "changePct": 4.34,
+      "date": "2026-11-30",
+      "close": 5221.17,
+      "changePct": 6.21,
       "history": [
-        {
-          "date": "2026-09-01",
-          "value": 6835.8
-        },
         {
           "date": "2026-09-02",
           "value": 6562.72
@@ -2566,18 +2562,18 @@
         {
           "date": "2026-11-27",
           "value": 4915.68
+        },
+        {
+          "date": "2026-11-30",
+          "value": 5221.17
         }
       ]
     },
     "kosdaq": {
-      "date": "2026-11-27",
-      "close": 708.99,
-      "changePct": 8.13,
+      "date": "2026-11-30",
+      "close": 736.55,
+      "changePct": 3.89,
       "history": [
-        {
-          "date": "2026-09-01",
-          "value": 821.25
-        },
         {
           "date": "2026-09-02",
           "value": 803.98
@@ -2813,6 +2809,10 @@
         {
           "date": "2026-11-27",
           "value": 708.99
+        },
+        {
+          "date": "2026-11-30",
+          "value": 736.55
         }
       ]
     }
@@ -2859,7 +2859,7 @@
     "through": "2026-11-01"
   },
   "fearGreed": {
-    "date": "2026-11-27",
+    "date": "2026-11-30",
     "value": 24.9,
     "label": "극도의 공포",
     "history": [
@@ -3861,6 +3861,10 @@
       },
       {
         "date": "2026-11-27",
+        "value": 24.9
+      },
+      {
+        "date": "2026-11-30",
         "value": 24.9
       }
     ],
