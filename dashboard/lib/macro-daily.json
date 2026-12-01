@@ -1,23 +1,23 @@
 {
   "source": "미국·한국 전 거래일 종가: Yahoo Finance·TradingView · 통화정책: Federal Reserve · 글로벌: IMF",
-  "checkedAt": "2026-11-30 18:44 KST",
-  "marketDate": "2026-11-27",
-  "koreaMarketDate": "2026-11-30",
+  "checkedAt": "2026-12-01 18:28 KST",
+  "marketDate": "2026-11-30",
+  "koreaMarketDate": "2026-12-01",
   "items": [
     {
-      "title": "미국 2026-11-27 전 거래일 종가 · TradingView",
+      "title": "미국 2026-11-30 전 거래일 종가 · TradingView",
       "url": "https://www.tradingview.com/markets/stocks-usa/market-movers-all-stocks/",
-      "publishedAt": "2026-11-27"
+      "publishedAt": "2026-11-30"
     },
     {
       "title": "CBOE VIX · 향후 30일 예상 변동성",
       "url": "https://www.cboe.com/tradable-products/vix",
-      "publishedAt": "2026-11-27"
+      "publishedAt": "2026-11-30"
     },
     {
       "title": "Fear & Greed Index · 시장 심리",
       "url": "https://fearandgreedgraph.com/",
-      "publishedAt": "2026-11-30"
+      "publishedAt": "2026-12-01"
     },
     {
       "title": "미 연준 FOMC 성명 (2026-10-28)",
@@ -81,14 +81,10 @@
   ],
   "markets": {
     "sp500": {
-      "date": "2026-11-27",
-      "close": 7297.49,
-      "changePct": 1.6,
+      "date": "2026-11-30",
+      "close": 7344.73,
+      "changePct": 0.65,
       "history": [
-        {
-          "date": "2026-09-03",
-          "value": 7747.71
-        },
         {
           "date": "2026-09-04",
           "value": 7718.6
@@ -324,18 +320,18 @@
         {
           "date": "2026-11-27",
           "value": 7297.49
+        },
+        {
+          "date": "2026-11-30",
+          "value": 7344.73
         }
       ]
     },
     "nasdaq": {
-      "date": "2026-11-27",
-      "close": 24129.5,
-      "changePct": 2.31,
+      "date": "2026-11-30",
+      "close": 24479.21,
+      "changePct": 1.45,
       "history": [
-        {
-          "date": "2026-09-03",
-          "value": 26584.06
-        },
         {
           "date": "2026-09-04",
           "value": 26506.99
@@ -571,18 +567,18 @@
         {
           "date": "2026-11-27",
           "value": 24129.5
+        },
+        {
+          "date": "2026-11-30",
+          "value": 24479.21
         }
       ]
     },
     "dow": {
-      "date": "2026-11-27",
-      "close": 50774.94,
-      "changePct": 1.18,
+      "date": "2026-11-30",
+      "close": 50823.73,
+      "changePct": 0.1,
       "history": [
-        {
-          "date": "2026-09-03",
-          "value": 53686.11
-        },
         {
           "date": "2026-09-04",
           "value": 53414.25
@@ -818,18 +814,18 @@
         {
           "date": "2026-11-27",
           "value": 50774.94
+        },
+        {
+          "date": "2026-11-30",
+          "value": 50823.73
         }
       ]
     },
     "semiconductor": {
-      "date": "2026-11-27",
-      "close": 9186.71,
-      "changePct": 4.69,
+      "date": "2026-11-30",
+      "close": 9438.71,
+      "changePct": 2.74,
       "history": [
-        {
-          "date": "2026-09-03",
-          "value": 11352.13
-        },
         {
           "date": "2026-09-04",
           "value": 11735.26
@@ -1065,18 +1061,18 @@
         {
           "date": "2026-11-27",
           "value": 9186.71
+        },
+        {
+          "date": "2026-11-30",
+          "value": 9438.71
         }
       ]
     },
     "vix": {
-      "date": "2026-11-27",
-      "close": 23.81,
-      "changePct": -15.84,
+      "date": "2026-11-30",
+      "close": 21.96,
+      "changePct": -7.77,
       "history": [
-        {
-          "date": "2026-09-03",
-          "value": 14.32
-        },
         {
           "date": "2026-09-04",
           "value": 14.53
@@ -1312,13 +1308,17 @@
         {
           "date": "2026-11-27",
           "value": 23.81
+        },
+        {
+          "date": "2026-11-30",
+          "value": 21.96
         }
       ]
     },
     "nasdaq100": {
-      "date": "2026-11-27",
-      "close": 26726.39,
-      "changePct": 2.61,
+      "date": "2026-11-30",
+      "close": 27065.43,
+      "changePct": 1.27,
       "history": [
         {
           "date": "2025-12-01",
@@ -2319,18 +2319,18 @@
         {
           "date": "2026-11-27",
           "value": 26726.39
+        },
+        {
+          "date": "2026-11-30",
+          "value": 27065.43
         }
       ]
     },
     "kospi": {
-      "date": "2026-11-30",
-      "close": 5221.17,
-      "changePct": 6.21,
+      "date": "2026-12-01",
+      "close": 5284.58,
+      "changePct": 1.21,
       "history": [
-        {
-          "date": "2026-09-02",
-          "value": 6562.72
-        },
         {
           "date": "2026-09-03",
           "value": 6579.48
@@ -2566,18 +2566,18 @@
         {
           "date": "2026-11-30",
           "value": 5221.17
+        },
+        {
+          "date": "2026-12-01",
+          "value": 5284.58
         }
       ]
     },
     "kosdaq": {
-      "date": "2026-11-30",
-      "close": 736.55,
-      "changePct": 3.89,
+      "date": "2026-12-01",
+      "close": 731.72,
+      "changePct": -0.66,
       "history": [
-        {
-          "date": "2026-09-02",
-          "value": 803.98
-        },
         {
           "date": "2026-09-03",
           "value": 790.21
@@ -2813,6 +2813,10 @@
         {
           "date": "2026-11-30",
           "value": 736.55
+        },
+        {
+          "date": "2026-12-01",
+          "value": 731.72
         }
       ]
     }
@@ -2859,9 +2863,9 @@
     "through": "2026-11-01"
   },
   "fearGreed": {
-    "date": "2026-11-30",
-    "value": 24.9,
-    "label": "극도의 공포",
+    "date": "2026-12-01",
+    "value": 28.8,
+    "label": "공포",
     "history": [
       {
         "date": "2025-12-01",
@@ -3861,11 +3865,15 @@
       },
       {
         "date": "2026-11-27",
-        "value": 24.9
+        "value": 29.4
       },
       {
         "date": "2026-11-30",
-        "value": 24.9
+        "value": 28.8
+      },
+      {
+        "date": "2026-12-01",
+        "value": 28.8
       }
     ],
     "sourceUrl": "https://fearandgreedgraph.com/",
@@ -3958,7 +3966,7 @@
     "KOSPI",
     "KOSDAQ"
   ],
-  "koreaMode": "risk_on",
+  "koreaMode": "mixed",
   "summary": {
     "current": "🇺🇸 2026-10-30 미국 마감 · S&P 500 -1.82% / 나스닥 -2.86% / 반도체 -7.20%\n🌡️ VIX 19.42 · Fear & Greed 26.2 (공포)\n🇰🇷 2026-10-30 한국 마감 · KOSPI -3.48%, KOSDAQ -3.83%\n🧭 종합 판단 · 변동성 확대·위험 회피. 지수 방향과 실제 기업 이익을 함께 확인합니다.",
     "forward": "지난밤을 포함한 최근 7일 공식 발표를 확인합니다. 아래 영향 설명은 조건부 해석이며 실제 발표 결과나 확정 전망이 아닙니다.",
