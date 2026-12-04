@@ -10,7 +10,6 @@ import { PriBreakdown, ScoreBreakdown } from "@/components/ScoreBreakdown";
 import { Term, TermTh } from "@/components/Term";
 import { type TimelineItem } from "@/components/TriggerTimeline";
 import AnalysisSection from "@/components/AnalysisSection";
-import AnalysisRequestButton from "@/components/AnalysisRequestButton";
 import Emphasized from "@/components/Emphasized";
 import { readAnalysis } from "@/lib/analysis";
 import { quarterlyCharacteristics, quarterInterpretation } from "@/lib/metricMeaning";
@@ -210,126 +209,6 @@ export default async function StockPage({ params }: { params: { code: string } }
   const storedAnalysis = (analysisPayload ?? fallback?.payload ?? null) as Record<string, unknown> | null;
   const analysisMeta = storedAnalysis?._heimdallr as Record<string, unknown> | undefined;
   const analysisInvalid = analysisMeta?.invalid === true;
-  const removedFactualNumbers = Array.isArray(analysisMeta?.removed_factual_numbers)
-    ? analysisMeta.removed_factual_numbers.length
-    : 0;
-  const analyzedFund = analysisYear && analysisQuarter
-    ? funds.find((f) => f.fiscal_year === analysisYear && f.fiscal_quarter === analysisQuarter)
-    : null;
-  const analysisStage =
-    analysisInvalid
-      ? "LLM 분석 결과 검증 실패 · 안전하게 숨김 · 재요청 대기"
-      : analysisMeta?.analysis_stage === "dashboard_on_demand"
-      ? "사용자 요청 · 기업 투자판단 LLM 분석 완료"
-      : analysisMeta?.analysis_stage === "report_final"
-      ? "(3단계) LLM 추가 분석 · 최근 공개자료 반영 완료"
-      : analysisMeta?.analysis_stage === "filing" || analysisMeta?.analysis_stage === "final"
-        ? "(2단계) 분기/반기/사업보고서 공시 분석"
-      : analysisMeta?.analysis_stage === "preliminary"
-        ? "(1단계) 잠정실적 발표 초기 분석"
-        : storedAnalysis && analyzedFund?.is_estimate
-          ? "(1단계) 잠정실적 발표 초기 분석 · 단계 메타 보강 대기"
-          : storedAnalysis
-            ? "(2단계) 정기보고서 공시 분석 · 단계 메타 보강 대기"
-            : "(1단계) 성장 가속 분석 대기";
-  const analysisStageClass =
-    analysisInvalid
-      ? "border-rose-700 bg-rose-950/30 text-rose-100"
-      : analysisMeta?.analysis_stage === "dashboard_on_demand"
-      ? "border-violet-600 bg-violet-950/30 text-violet-100"
-      : analysisMeta?.analysis_stage === "report_final"
-      ? "border-emerald-700 bg-emerald-950/30 text-emerald-200"
-      : analysisMeta?.analysis_stage === "filing" || analysisMeta?.analysis_stage === "final"
-        ? "border-sky-700 bg-sky-950/30 text-sky-200"
-      : analysisMeta?.analysis_stage === "preliminary"
-        ? "border-amber-700 bg-amber-950/30 text-amber-200"
-        : storedAnalysis
-          ? "border-amber-700 bg-amber-950/30 text-amber-200"
-        : "border-slate-700 bg-slate-950/30 text-white";
-  const analysisStageCode = String(
-    analysisInvalid ? "failed" : analysisMeta?.analysis_stage ??
-      (storedAnalysis ? (analyzedFund?.is_estimate ? "preliminary" : "filing") : "")
-  );
-  const isOnDemandAnalysis = analysisStageCode === "dashboard_on_demand";
-  const analysisStageRank = analysisStageCode === "report_final"
-    ? 3
-    : analysisStageCode === "filing" || analysisStageCode === "final"
-      ? 2
-      : analysisStageCode === "preliminary"
-        ? 1
-        : 0;
-  const stageHistory = analysisMeta?.stage_history && typeof analysisMeta.stage_history === "object"
-    ? analysisMeta.stage_history as Record<string, unknown>
-    : {};
-  const lastAttempt = analysisMeta?.last_attempt && typeof analysisMeta.last_attempt === "object"
-    ? analysisMeta.last_attempt as Record<string, unknown>
-    : {};
-  const completedAt = (stage: string): string | null => {
-    const stored = stageHistory[stage];
-    if (typeof stored === "string") return stored.slice(0, 10);
-    return lastAttempt.stage === stage && typeof lastAttempt.attempted_at === "string"
-      ? lastAttempt.attempted_at.slice(0, 10)
-      : null;
-  };
-  const flashDisclosureDate = disclosures
-    .filter((row) =>
-      row.fiscal_year === analysisYear && row.fiscal_quarter === analysisQuarter &&
-      row.doc_type !== "periodic" && /잠정|영업\(잠정\)실적/.test(row.report_nm ?? "")
-    )
-    .map((row) => row.disclosed_at?.slice(0, 10) ?? "")
-    .filter(Boolean)
-    .sort()[0] ?? null;
-  const periodicDisclosureDate = disclosures
-    .filter((row) =>
-      row.fiscal_year === analysisYear && row.fiscal_quarter === analysisQuarter &&
-      row.doc_type === "periodic" && !isAttachmentOnlyCorrection(row.report_nm)
-    )
-    .map((row) => row.disclosed_at?.slice(0, 10) ?? "")
-    .filter(Boolean)
-    .sort()
-    .at(-1) ?? null;
-  const analysisSteps = [
-    {
-      key: "preliminary",
-      title: "1단계 · 잠정실적",
-      trigger: flashDisclosureDate ? `${flashDisclosureDate} 최초 잠정실적 발표` : "최초 잠정실적 발표 즉시",
-      status: completedAt("preliminary")
-        ? `${completedAt("preliminary")} 분석 완료`
-        : analysisStageRank > 1
-          ? "정기보고서 단계부터 직접 분석"
-          : analysisStageRank === 1
-            ? "분석 완료"
-            : "발표·선별 대기",
-      tone: analysisStageRank === 1 ? "border-amber-500 bg-amber-950/30" : "border-slate-700 bg-slate-950/30",
-    },
-    {
-      key: "filing",
-      title: "2단계 · 정기보고서",
-      trigger: periodicDisclosureDate ? `${periodicDisclosureDate} 분기/반기/사업보고서 공시` : "정기보고서 공시 즉시",
-      status: completedAt("filing")
-        ? `${completedAt("filing")} 분석 완료`
-        : analysisStageRank >= 2
-          ? "분석 완료"
-          : periodicDisclosureDate
-            ? "확정 재무·공시 발췌 반영 대기"
-            : "공시 대기",
-      tone: analysisStageRank === 2 ? "border-sky-500 bg-sky-950/30" : "border-slate-700 bg-slate-950/30",
-    },
-    {
-      key: "report_final",
-      title: "3단계 · LLM 추가 분석",
-      trigger: "정기보고서·최근 리포트·공개 이벤트를 추가 해석",
-      status: completedAt("report_final")
-        ? `${completedAt("report_final")} 최종 분석 완료`
-        : analysisStageRank >= 3
-          ? "최종 분석 완료"
-          : analysisStageRank === 2
-            ? "5거래일 창 완료 대기"
-            : "2단계 완료 대기",
-      tone: analysisStageRank === 3 ? "border-emerald-500 bg-emerald-950/30" : "border-slate-700 bg-slate-950/30",
-    },
-  ];
-
   // 스크리너가 평가한 바로 그 분기의 재무를 쓴다 — 최신 행과 다를 수 있다.
   const evaluated =
     year && quarter
@@ -596,9 +475,6 @@ export default async function StockPage({ params }: { params: { code: string } }
   const analysisAsOf = successfulAnalysisAt
     ? new Intl.DateTimeFormat("sv-SE", {timeZone: "Asia/Seoul"}).format(new Date(successfulAnalysisAt))
     : null;
-  const previousAnalysis = analysisMeta?.previous_analysis as Record<string, unknown> | undefined;
-  const deltaLabels = ["🔁 강조", "🔄 변경", "🛠 수정", "🆕 신규"];
-  const deltaParts = (analysis.earningsChange.effect ?? "").replace(/\uFE0F/gu, "").split(/(?=🔁|🔄|🛠|🆕)/u);
 
   return (
     <div className="space-y-5">
@@ -929,85 +805,7 @@ export default async function StockPage({ params }: { params: { code: string } }
         </div>
       </Card>
 
-      {/* ★★ 5. LLM 분석 — **분기 히스토리 바로 아래**다(사용자 지정 2026-08-22).
-          숫자를 본 직후에 해석을 읽어야 대조가 된다. 밸류에이션·컨센서스를 지나
-          맨 아래에 있으면 스크롤을 내리는 동안 방금 본 숫자를 잊는다. */}
-      <Card
-        id="llm-analysis"
-        title="LLM 분석"
-        note={
-          analysisYear && analysisQuarter
-            ? `${quarterLabel(analysisYear, analysisQuarter)} · 분석 생성일 ${analysisAsOf ?? "미확인"}`
-            : undefined
-        }
-      >
-        {year && quarter && <AnalysisRequestButton
-          code={code}
-          year={year}
-          quarter={quarter}
-          hasAnalysis={!analysis.isEmpty}
-          analyzedAt={successfulAnalysisAt}
-          needsUpdate={!!successfulAnalysisAt && disclosures.some(row => !!row.disclosed_at && row.disclosed_at > String(analysisMeta?.input_built_at ?? successfulAnalysisAt))}
-        />}
-        <div className="mb-4 rounded border border-violet-800/70 p-3">
-          <h3 className="font-bold text-violet-200">🧭 이전 분석과 비교</h3>
-          <p className="mt-1 text-xs text-white">이전 분석: {typeof previousAnalysis?.created_at === "string" ? previousAnalysis.created_at.slice(0, 10) : "새 형식의 재분석 후 비교 이력 표시"}. 문장 변경만으로 사실 정정을 선언하지 않습니다.</p>
-          {typeof previousAnalysis?.thesis === "string" && <p className="mt-2 text-xs leading-6 text-white">이전 판단: <Emphasized text={previousAnalysis.thesis} /></p>}
-          {previousAnalysis?.invalid === true && <p className="mt-1 text-xs text-amber-200">⚠️ 이전 결과는 검증 실패 이력으로, 신뢰할 수 있는 투자판단 기준선이 아닙니다.</p>}
-          <div className="mt-3 grid gap-2 md:grid-cols-2">{deltaLabels.map((label) => {
-            const part = deltaParts.find((item) => item.trim().startsWith(label));
-            return <div key={label} className="rounded bg-slate-950/50 p-3 text-xs leading-6"><strong className="text-violet-200">{label}</strong><p className="mt-1 whitespace-pre-line">{part ? <Emphasized text={part.trim().slice(label.length).replace(/^\s*[:：]\s*/, "")} /> : "현재 기준 재분석에서 이전 판단과 최신 근거를 대조한 뒤 표시합니다. 변경 여부를 임의로 만들지 않습니다."}</p></div>;
-          })}</div>
-        </div>
-        <p className={"mb-3 inline-flex rounded border px-2 py-1 text-xs font-semibold " + analysisStageClass}>
-          {analysisStage}
-        </p>
-        {analysisInvalid && (
-          <p className="mb-3 rounded border border-rose-700/70 bg-rose-950/20 px-3 py-2 text-xs leading-relaxed text-rose-100">
-            구조화 출력이 필수 계약을 충족하지 않아 일부 문장을 투자 분석으로 표시하지 않았습니다. 추가 과금 없이 실패 상태로 보존했으며 다시 요청할 수 있습니다.
-          </p>
-        )}
-        {isOnDemandAnalysis ? (
-          <p className="mb-3 rounded border border-violet-700/70 bg-violet-950/20 px-3 py-2 text-xs leading-relaxed text-violet-100">
-            이 분석은 대시보드 요청으로 생성됐다. 기업 개요·실적 변화 원인·핵심 투자 아이디어·
-            위험·향후 확인 항목을 현재 저장된 재무·공시와 최신 공개 자료를 기준으로 해석한다.
-          </p>
-        ) : (
-          <>
-            <div className="mb-3 grid gap-2 md:grid-cols-3">
-              {analysisSteps.map((step) => (
-                <div key={step.key} className={`rounded border p-3 ${step.tone}`}>
-                  <div className="text-xs font-bold text-white">{step.title}</div>
-                  <div className="mt-1 text-[11px] leading-relaxed text-white">시점: {step.trigger}</div>
-                  <div className="mt-2 text-xs font-semibold text-white">{step.status}</div>
-                </div>
-              ))}
-            </div>
-            <p className="mb-3 text-xs leading-relaxed text-white">
-              각 단계는 같은 분기의 최신 해석으로 갱신된다.<br />
-              1단계는 잠정 숫자를 반영한다.<br />
-              2단계는 확정 재무와 정기보고서 발췌를 반영한다.<br />
-              3단계는 정기보고서와 최근 리포트·공개 이벤트를 LLM이 추가 분석한다.
-              동일 단계·동일 근거의 실패도 반복 결제하지 않는다.
-            </p>
-          </>
-        )}
-        {removedFactualNumbers > 0 && (
-          <p className="mb-3 rounded border border-slate-700 bg-slate-950/40 px-3 py-2 text-xs text-white">
-            입력에서 확인되지 않은 LLM 생성 숫자 {removedFactualNumbers}개를 자동 제거했다.
-            정량 판단은 위 재무·주가 화면의 확정값을 기준으로 한다.
-          </p>
-        )}
-        {analysisIsStale && analysisYear && analysisQuarter && (
-          <p className="mb-3 rounded border border-amber-700/70 bg-amber-950/30 px-3 py-2 text-xs text-amber-200">
-            ⚠ 이 해석은 <strong>{quarterLabel(analysisYear, analysisQuarter)}</strong> 기준이다 —
-            그 뒤 {year && quarter ? quarterLabel(year, quarter) : "새 분기"} 실적이 나왔지만
-            아직 다시 분석하지 않았다(성장 가속 종목만 분석한다).{" "}
-            <strong className="text-amber-100">
-              그래서 아래 내러티브 검증이 실제로 대조를 수행한다.
-            </strong>
-          </p>
-        )}
+      <Card title="사업 및 실적 원자료">
         <div className="mb-4 rounded-lg border border-slate-700 bg-slate-950/40 p-4">
           <div className="text-xs font-bold uppercase tracking-wide text-sky-200">기업 기본 개요</div>
           <div className="mt-2 grid gap-3 text-sm md:grid-cols-2">
@@ -1028,6 +826,13 @@ export default async function StockPage({ params }: { params: { code: string } }
             <div><span className="text-white">최근 실적 위치</span><p className="mt-1 leading-relaxed text-white">매출 {eok(evaluated?.revenue)} · 영업이익 {eok(evaluated?.op)} · OPM {pct(evaluated?.opm)}<br />매출 YoY {pct(evaluated?.revenue_yoy)} · 영업이익 YoY {growthOrLabel(evaluated?.op_yoy, evaluated?.op_status_label)}</p></div>
           </div>
         </div>
+      </Card>
+
+      {!analysis.isEmpty && <Card id="llm-analysis" title="저장된 기업 해설"
+        note={analysisYear && analysisQuarter
+          ? `${quarterLabel(analysisYear, analysisQuarter)} · 작성일 ${analysisAsOf ?? "미확인"}`
+          : undefined}>
+        {analysisIsStale && <p className="mb-3 text-xs text-amber-200">이 해설의 작성 분기 이후 새 실적이 발표되었습니다.</p>}
         <AnalysisSection
           analysis={analysis}
           narrative={narrative}
@@ -1044,10 +849,7 @@ export default async function StockPage({ params }: { params: { code: string } }
             sourceUrl: naverStockUrl(code),
           }}
         />
-        {!isGrowthAcceleration && analysis.isEmpty && <p className="text-sm text-white">
-          자동 분석 대상은 아니지만 위 버튼을 누르면 현재 분기 자료를 기준으로 기업 투자판단 분석을 요청할 수 있다.
-        </p>}
-      </Card>
+      </Card>}
 
       {/* 전 종목에 표시한다. 수치가 없으면 비공개·해당 없음·수집 대기를 구분한다. */}
       <div id="orders" className="scroll-mt-4" />

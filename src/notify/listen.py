@@ -20,9 +20,7 @@
 
 from __future__ import annotations
 
-import argparse
 from datetime import datetime, timedelta, timezone
-import time
 
 from src.db.supabase_client import select_all
 from src.notify.kairos_requests import (
@@ -469,90 +467,7 @@ def poll_once(
 
 def main() -> int:
     enable_utf8_stdout()
-    parser = argparse.ArgumentParser(description="텔레그램 수신 — 기업·산업 분석 접수")
-    parser.add_argument("--once", action="store_true", help="대기 중인 것만 1회 처리")
-    parser.add_argument("--watch", action="store_true", help="롱폴링 루프")
-    parser.add_argument("--analyze", action="store_true",
-                        help="이전 호출과의 호환 옵션. 종목 요약 LLM은 호출하지 않음")
-    args = parser.parse_args()
-
-    line = "═" * 72
-    print(line)
-    universe, industries = load_catalogs()
-    client = TelegramClient()
-    from src.notify.telegram import bot_id_of
-
-    print(f"봇 {bot_id_of(client.token)} · 전용봇 {client.is_dedicated_bot}")
-    if not client.is_dedicated_bot:
-        print("✗ 공유 봇이다. 수신은 막혀 있다 — HEIMDALLR_TELEGRAM_BOT_TOKEN을 넣어라.")
-        return 1
-    print(f"허용 chat: {sorted(allowed_chats())} · Kairos 요청 큐")
-    try:
-        from src.config.constants import DASHBOARD_URL_DEFAULT
-        from src.utils.env import optional_env
-
-        dashboard_url = optional_env("DASHBOARD_BASE_URL", DASHBOARD_URL_DEFAULT)
-        client.set_dashboard_menu(dashboard_url)
-        client.ensure_dashboard_pin(dashboard_url)
-        print("텔레그램 고정 메시지: 📊 Heimdallr 대시보드 전체 화면 링크 ✓")
-    except Exception as exc:
-        # 메뉴 설정 장애가 기업명 수신을 멈추면 안 된다. 다음 폴링에서 다시 시도한다.
-        print(f"텔레그램 고정 메뉴 설정 보류: {type(exc).__name__}")
-    print(line)
-
-    if args.watch:
-        # ★ 롱폴링은 오래 도는 프로세스다. 파이프로 넘기면 stdout이 블록 버퍼링되어
-        #   **돌고 있는지 죽었는지 구분할 수 없다.** 매 출력마다 flush한다.
-        say = lambda m: print(m, flush=True)
-        say(f"롱폴링 시작 · {LONG_POLL_SEC}초 대기 (Ctrl+C로 종료)")
-        idle = 0
-        last_error: str | None = None
-        backoff = 5
-        while True:
-            try:
-                results = poll_once(
-                    client, analyze=args.analyze, timeout=LONG_POLL_SEC,
-                    universe=universe, industries=industries,
-                )
-                for r in results:
-                    say(f"  {r}")
-                last_error = None  # 한 번 성공하면 다음 오류는 다시 알린다
-                if results:
-                    idle = 0
-                else:
-                    idle += 1
-                    # 살아 있다는 신호. 매번 찍으면 소음이라 5회(약 2분)마다.
-                    if idle % 5 == 0:
-                        say(f"  … 대기 중 ({idle * LONG_POLL_SEC}초 무응답)")
-            except SharedBotPollingBlocked as exc:
-                say(f"✗ {exc}")
-                return 1
-            except KeyboardInterrupt:
-                say("종료")
-                return 0
-            except Exception as exc:  # 폴링이 죽으면 안 된다
-                # ★ 같은 오류가 이어지면 한 번만 찍는다. 매 주기 찍으면 로그가
-                #   경고로 뒤덮여 **정작 처리 기록이 묻힌다**(실측: ConnectTimeout 연속).
-                kind = type(exc).__name__
-                if kind != last_error:
-                    say(f"  ⚠ {kind}: {str(exc)[:80]}")
-                    last_error = kind
-                    backoff = 5
-                else:
-                    backoff = min(backoff * 2, 60)  # 계속 실패하면 천천히
-                time.sleep(backoff)
-        return 0
-
-    results = poll_once(
-        client, analyze=args.analyze, timeout=0,
-        universe=universe, industries=industries,
-    )
-    print(f"처리 {len(results)}건")
-    for r in results:
-        print(f"  {r}")
-    if not results:
-        print("  (대기 중인 메시지 없음)")
-    print(line)
+    print("Heimdallr Telegram 기업·산업 분석 접수가 종료되었습니다.")
     return 0
 
 

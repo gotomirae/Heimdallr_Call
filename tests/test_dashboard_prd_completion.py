@@ -246,12 +246,12 @@ def test_ten_quarters_and_every_chart_metric_has_deterministic_meaning():
     assert "priceMeaning" in DAILY_CHART and "macdMeaning" in DAILY_CHART and "rsiMeaning" in DAILY_CHART
 
 
-def test_llm_stage_timeline_is_event_driven_and_visible():
-    for text in (
-        "1단계 · 잠정실적", "2단계 · 정기보고서", "3단계 · LLM 추가 분석",
-        "동일 단계·동일 근거의 실패도 반복 결제하지 않는다",
-    ):
-        assert text in STOCK
+def test_stock_shows_disclosed_facts_and_only_saved_commentary():
+    assert 'title="사업 및 실적 원자료"' in STOCK
+    assert '공시 원문 확인' in STOCK
+    assert 'title="저장된 기업 해설"' in STOCK
+    assert '!analysis.isEmpty && <Card' in STOCK
+    assert '3단계 · LLM 추가 분석' not in STOCK
 
 
 def test_pri_five_inputs_and_requested_history_are_visible():
@@ -404,14 +404,13 @@ def test_outcome_uses_next_quarter_naver_consensus_and_narrative_sources_are_vis
     assert "지난 4개 분기 경영진 내러티브 검증" in ANALYSIS_SECTION
 
 
-def test_every_stock_can_request_llm_analysis_and_links_are_exact():
-    assert "<AnalysisRequestButton" in STOCK
-    assert "자동 분석 대상은 아니지만 위 버튼을 누르면" in STOCK
-    assert "(1단계) 잠정실적 발표 초기 분석" in STOCK
-    assert "(2단계) 분기/반기/사업보고서 공시 분석" in STOCK
-    assert "(3단계) LLM 추가 분석 · 최근 공개자료 반영 완료" in STOCK
+def test_stock_analysis_requests_are_retired_and_links_are_exact():
+    assert "<AnalysisRequestButton" not in STOCK
+    request_route = (ROOT / "dashboard/app/api/analysis-request/route.ts").read_text(encoding="utf-8")
+    assert '{status: 410}' in request_route
+    assert 'export const POST = GET' in request_route
     assert "stockeasyStockUrl(code)" in STOCK
     assert "naverDisclosureUrl" not in STOCK
-    assert "analysisInvalid" in STOCK and "안전하게 숨김" in STOCK
+    assert "analysisMeta?.invalid === true" in STOCK
     analysis_reader = (ROOT / "dashboard/lib/analysis.ts").read_text(encoding="utf-8")
     assert "meta?.invalid === true ? null : candidate" in analysis_reader

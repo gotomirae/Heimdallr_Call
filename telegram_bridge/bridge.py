@@ -931,107 +931,14 @@ def deliver(db: sqlite3.Connection, job_id: int, notion: str, industry: str = ""
 
 
 def main() -> int:
-    parser = argparse.ArgumentParser()
-    sub = parser.add_subparsers(dest="command", required=True)
-    sub.add_parser("poll")
-    sub.add_parser("ingest")
-    sub.add_parser("status")
-    sub.add_parser("checkpoint").add_argument("id", type=int)
-    for command in ('usage-wait', 'usage-resume'):
-        sub.add_parser(command).add_argument('id', type=int)
-    handoff = sub.add_parser('handoff')
-    handoff.add_argument('id', type=int)
-    handoff.add_argument('--json-stdin', action='store_true', required=True)
-    complete_codex = sub.add_parser('complete-codex')
-    complete_codex.add_argument('id', type=int)
-    complete_codex.add_argument('--industry', required=True)
-    trigger = sub.add_parser("configure-trigger")
-    trigger.add_argument("--thread", required=True)
-    trigger.add_argument("--mode", choices=("queue", "heartbeat"), default="queue")
-    for command in ("claim", "reject"):
-        sub.add_parser(command).add_argument("id", type=int)
-    failed = sub.add_parser("fail")
-    failed.add_argument("id", type=int)
-    failed.add_argument("--reason", choices=tuple(FAILURE_MESSAGES), required=True)
-    progress = sub.add_parser("progress")
-    progress.add_argument("id", type=int)
-    progress.add_argument("--stage", choices=tuple(STAGES), required=True)
-    folder = sub.add_parser("ask-folder")
-    folder.add_argument("id", type=int)
-    folder.add_argument("--folder-name")
-    folder.add_argument("--folder-url")
-    folder.add_argument(
-        "--json-stdin", action="store_true",
-        help="Read folder_name and folder_url as one JSON object from stdin",
-    )
-    delivery = sub.add_parser("deliver")
-    delivery.add_argument("id", type=int)
-    delivery.add_argument("--notion", required=True)
-    delivery.add_argument("--industry", default="")
+    parser = argparse.ArgumentParser(description="Heimdallr 기업·산업 분석 기록 조회")
+    parser.add_argument("command", choices=("poll", "status"))
     args = parser.parse_args()
-    db = connect(read_only=args.command in {"poll", "status"})
+    db = connect(read_only=True)
     try:
-        if args.command == "configure-trigger":
-            result = configure_trigger(db, args.thread, args.mode)
-        elif args.command == "ingest":
-            try:
-                # Registry errors do not block existing Korean/Telegram requests.
-                today = datetime.now(timezone.utc).date().isoformat()
-                if setting(db, "registry_day") != today:
-                    from telegram_bridge.jarvis_registry import sync_registry
-                    try:
-                        registry = sync_registry()
-                        save_setting(db, "registry_day", today)
-                        save_setting(db, "registry_error", "")
-                    except Exception as exc:
-                        save_setting(db, "registry_error", service_error_code(exc))
-                        # Retry at most daily; explicit jarvis_registry command can retry immediately.
-                        save_setting(db, "registry_day", today)
-                count = sync_pending(db)
-                confirmations = sync_folder_confirmations(db)
-                from telegram_bridge.file_first import repair_handoffs
-                repair_handoffs(db)
-                wake = wake_pending(db)
-            except Exception as exc:
-                save_setting(db, "last_error", service_error_code(exc))
-                raise
-            save_setting(db, "last_success", datetime.now(timezone.utc).isoformat())
-            save_setting(db, "last_error", "")
-            result = {"mirrored": count, "confirmations": confirmations, "wake": wake}
-        elif args.command == "poll":
-            result = poll(db)
-        elif args.command == "status":
-            result = {"queue": poll(db), "bot_id": bot_id_of(TelegramClient().token)}
-        elif args.command == "checkpoint":
-            result = {"status": "working", "id": args.id,
-                      "checkpoint": str(ensure_checkpoint(db, args.id))}
-        elif args.command == "claim":
-            result = claim(db, args.id)
-        elif args.command in {'usage-wait', 'usage-resume'}:
-            result = usage_state(db, args.id, args.command == 'usage-wait')
-        elif args.command == 'handoff':
-            result = save_handoff(db, args.id, json.load(sys.stdin))
-        elif args.command == 'complete-codex':
-            from telegram_bridge.file_first import submit
-            result = submit(db, args.id, args.industry)
-        elif args.command == "reject":
-            result = reject(db, args.id)
-        elif args.command == "fail":
-            result = fail(db, args.id, args.reason)
-        elif args.command == "progress":
-            result = set_progress(db, args.id, args.stage)
-        elif args.command == "ask-folder":
-            if args.json_stdin:
-                folder_input = json.load(sys.stdin)
-                folder_name = folder_input.get("folder_name")
-                folder_url = folder_input.get("folder_url")
-            else:
-                folder_name, folder_url = args.folder_name, args.folder_url
-            if not isinstance(folder_name, str) or not isinstance(folder_url, str):
-                raise ValueError("MISSING_FOLDER_INPUT")
-            result = ask_folder(db, args.id, folder_name, folder_url)
-        else:
-            result = deliver(db, args.id, args.notion, args.industry)
+        result = poll(db)
+        if args.command == "status":
+            result = {"queue": result, "bot_id": bot_id_of(TelegramClient().token)}
         print(json.dumps(result, ensure_ascii=False))
         return 0
     finally:
