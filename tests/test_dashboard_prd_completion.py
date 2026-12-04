@@ -411,6 +411,6 @@ def test_stock_analysis_requests_are_retired_and_links_are_exact():
     assert 'export const POST = GET' in request_route
     assert "stockeasyStockUrl(code)" in STOCK
     assert "naverDisclosureUrl" not in STOCK
-    assert "analysisInvalid" in STOCK and "안전하게 숨김" in STOCK
+    assert "analysisMeta?.invalid === true" in STOCK
     analysis_reader = (ROOT / "dashboard/lib/analysis.ts").read_text(encoding="utf-8")
     assert "meta?.invalid === true ? null : candidate" in analysis_reader
