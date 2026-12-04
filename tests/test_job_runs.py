@@ -132,6 +132,21 @@ def test_daily_workflow_runs_screening_once():
     assert sum("src.screener.run --save" in step.get("run", "") for step in steps) == 1
 
 
+def test_consensus_timeout_leaves_time_for_market_data_and_prevents_completion():
+    refresh = _spec()["jobs"]["refresh"]
+    steps = refresh["steps"]
+    deadline = re.search(r"\+ (\d+) \* 60", steps[0]["run"])
+    assert deadline
+    assert refresh["timeout-minutes"] - int(deadline.group(1)) == 15
+    consensus = next(i for i, step in enumerate(steps) if step.get("id") == "consensus")
+    assert steps[consensus]["continue-on-error"] is True
+    assert 'timeout --kill-after=10s "${remaining}s" python -m src.collectors.consensus_run --save' in steps[consensus]["run"]
+    for command in ("src.screener.run --save", "src.collectors.us_macro_daily --write"):
+        assert any(command in step.get("run", "") for step in steps[consensus + 1 : -2])
+    assert steps[-2]["if"] == "steps.details.outcome == 'failure' || steps.consensus.outcome == 'failure'"
+    assert "exit 1" in steps[-2]["run"]
+
+
 def test_dispatched_inputs_are_declared():
     """선언되지 않은 input을 보내면 GitHub가 422로 거절한다."""
     declared = set((_spec().get(True) or _spec().get("on"))["workflow_dispatch"]["inputs"])
