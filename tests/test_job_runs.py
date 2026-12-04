@@ -143,8 +143,46 @@ def test_consensus_timeout_leaves_time_for_market_data_and_prevents_completion()
     assert 'timeout --kill-after=10s "${remaining}s" python -m src.collectors.consensus_run --save' in steps[consensus]["run"]
     for command in ("src.screener.run --save", "src.collectors.us_macro_daily --write"):
         assert any(command in step.get("run", "") for step in steps[consensus + 1 : -2])
-    assert steps[-2]["if"] == "steps.details.outcome == 'failure' || steps.consensus.outcome == 'failure'"
+    assert "steps.details.outcome == 'failure'" in steps[-2]["if"]
+    assert "steps.consensus.outcome == 'failure'" in steps[-2]["if"]
     assert "exit 1" in steps[-2]["run"]
+
+
+def test_reused_roster_allows_refresh_but_prevents_completion():
+    steps = _spec()["jobs"]["refresh"]["steps"]
+    roster = next(step for step in steps if step.get("id") == "roster")
+    assert '--kind-fallback-output "$GITHUB_OUTPUT"' in roster["run"]
+    assert "steps.roster.outputs.roster_reused == 'true'" in steps[-2]["if"]
+
+
+def test_kind_denial_needs_a_stored_roster_for_both_markets(monkeypatch, tmp_path):
+    import httpx
+    from src.universe.build import KIND_CORP_LIST_URL, _reuse_stored_roster
+
+    paths = []
+    def deny(url, status):
+        request = httpx.Request("GET", url)
+        error = RuntimeError("upstream failed")
+        error.__cause__ = httpx.HTTPStatusError("upstream failed", request=request,
+                                                   response=httpx.Response(status))
+        return error
+
+    rows = [
+        {"board": board, "corp_code": "00126380", "market_cap_krw": 100_000_000_000, "is_excluded": False}
+        for board in ("KOSPI", "KOSDAQ")
+    ]
+    def read(*args, **kwargs):
+        paths.append(args[0])
+        return rows
+    monkeypatch.setattr("src.db.supabase_client.select_all", read)
+    output = tmp_path / "workflow-output"
+    assert not _reuse_stored_roster(deny("https://example.invalid", 403), output)
+    assert not _reuse_stored_roster(deny(KIND_CORP_LIST_URL, 404), output)
+    assert paths == []
+    assert _reuse_stored_roster(deny(KIND_CORP_LIST_URL + "?method=download", 403), output)
+    assert output.read_text() == "roster_reused=true\n"
+    rows.pop()
+    assert not _reuse_stored_roster(deny(KIND_CORP_LIST_URL, 403), output)
 
 
 def test_dispatched_inputs_are_declared():

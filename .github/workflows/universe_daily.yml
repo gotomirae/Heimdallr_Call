@@ -61,7 +61,8 @@ jobs:
     - name: 설치
       run: pip install -e .
     - name: 유니버스 갱신
-      run: python -m src.universe.build --save
+      id: roster
+      run: python -m src.universe.build --save --kind-fallback-output "$GITHUB_OUTPUT"
     - name: 시세 · 지수 스냅샷
       run: python -m src.collectors.price_run --save
     - uses: actions/setup-node@v6
@@ -99,10 +100,10 @@ jobs:
         \  git config user.email \"41898282+github-actions[bot]@users.noreply.github.com\"\n  git add dashboard/lib/macro-daily.json\n\
         \  git commit -m \"chore: refresh daily dynamic indicators\"\n  git pull --rebase origin main\n  git push origin HEAD:main\n\
         fi"
-    - name: 상세 지표·컨센서스 미완료 확인
-      if: steps.details.outcome == 'failure' || steps.consensus.outcome == 'failure'
+    - name: 유니버스·상세 지표·컨센서스 미완료 확인
+      if: steps.roster.outputs.roster_reused == 'true' || steps.details.outcome == 'failure' || steps.consensus.outcome == 'failure'
       run: |
-        echo "상세 지표 또는 컨센서스 미완료. 완료 표식 없이 예비 실행에서 재시도합니다."
+        echo "유니버스, 상세 지표 또는 컨센서스 미완료. 완료 표식 없이 예비 실행에서 재시도합니다."
         exit 1
     - name: 오늘 완료 표식
       run: python -m src.db.job_runs done --job universe_daily --run-id ${{ github.run_id }}

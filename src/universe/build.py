@@ -14,10 +14,13 @@ import argparse
 import collections
 from dataclasses import asdict, dataclass
 from datetime import date
+from pathlib import Path
+
+from httpx import HTTPStatusError
 
 from src.config.constants import MARKET_CAP_FLOOR_KRW, MIN_QUARTERS_HISTORY
 from src.universe.corp_code import fetch_corp_code_map
-from src.universe.kind_listing import KindFetchReport, fetch_kind_listing
+from src.universe.kind_listing import KIND_CORP_LIST_URL, KindFetchReport, fetch_kind_listing
 from src.universe.market_cap import fetch_admin_issues, fetch_market_caps
 from src.universe.sector_filter import classify, quarters_since
 from src.utils.console import enable_utf8_stdout
@@ -212,13 +215,43 @@ def save(rows: list[UniverseRow]) -> int:
     return written
 
 
+def _reuse_stored_roster(error: RuntimeError, output: Path) -> bool:
+    """Keep indicators running when KIND denies the listing download before any save."""
+    cause = error.__cause__
+    if (
+        not isinstance(cause, HTTPStatusError) or cause.response.status_code != 403
+        or str(cause.request.url.copy_with(query=None)) != KIND_CORP_LIST_URL
+    ):
+        return False
+    from src.db.supabase_client import select_all
+
+    rows = select_all("krx_universe", "code,board,corp_code,market_cap_krw,is_excluded", order="code")
+    counts = collections.Counter(
+        row["board"] for row in rows
+        if row["is_excluded"] is False and row["corp_code"]
+        and (row["market_cap_krw"] or 0) >= MARKET_CAP_FLOOR_KRW
+    )
+    if not counts["KOSPI"] or not counts["KOSDAQ"]:
+        return False
+    print(f"::warning::KIND HTTP 403 — 기존 저장 명부로 지표를 갱신합니다 (대상 {dict(counts)}).")
+    with output.open("a", encoding="utf-8") as stream:
+        stream.write("roster_reused=true\n")
+    return True
+
+
 def main() -> int:
     enable_utf8_stdout()
     parser = argparse.ArgumentParser(description="P1 유니버스 구축")
     parser.add_argument("--save", action="store_true", help="krx_universe에 upsert")
+    parser.add_argument("--kind-fallback-output", type=Path, help="KIND 403이면 저장 명부 사용을 출력 파일에 기록")
     args = parser.parse_args()
 
-    rows, kind_report, meta = build_universe()
+    try:
+        rows, kind_report, meta = build_universe()
+    except RuntimeError as exc:
+        if args.save and args.kind_fallback_output and _reuse_stored_roster(exc, args.kind_fallback_output):
+            return 0
+        raise
     _report(rows, kind_report, meta)
 
     if args.save:
