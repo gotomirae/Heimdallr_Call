@@ -59,34 +59,8 @@ def load_listener_catalogs(*, refresh: bool = False) -> tuple[dict[str, str], se
 
 
 def main(*, check: bool = False) -> int:
-    now = datetime.now(timezone.utc).isoformat()
-    try:
-        client = TelegramClient()
-        if bot_id_of(client.token) != HEIMDALLR_BOT_ID:
-            raise RuntimeError("HEIMDALLR_BOT_ID_MISMATCH")
-        chats = allowed_chats()
-        universe, industries = load_listener_catalogs(refresh=check)
-        if not chats or not universe or not industries:
-            raise RuntimeError("LISTENER_PREFLIGHT_EMPTY")
-        if check:
-            print(json.dumps({"status": "ready", "bot_id": HEIMDALLR_BOT_ID,
-                              "allowed_chats": len(chats), "universe": len(universe),
-                              "industries": len(industries)}))
-            return 0
-        results = poll_once(
-            client, analyze=False, universe=universe, industries=industries, chats=chats
-        )
-        state = {"last_success": now, "count": len(results), "last_error": ""}
-        code = 0
-    except Exception as exc:
-        state = {"last_success": None, "count": 0, "last_error": service_error_code(exc),
-                 "failed_at": now}
-        code = 1
-    HEALTH.parent.mkdir(parents=True, exist_ok=True)
-    temp = HEALTH.with_suffix(".tmp")
-    temp.write_text(json.dumps(state, ensure_ascii=False), encoding="utf-8")
-    os.replace(temp, HEALTH)
-    return code
+    print(json.dumps({"status": "retired"}))
+    return 0
 
 
 if __name__ == "__main__":

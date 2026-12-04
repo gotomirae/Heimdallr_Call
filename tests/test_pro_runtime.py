@@ -118,16 +118,6 @@ def test_cli_is_forced_to_chatgpt_and_api_environment_removed(tmp_path, monkeypa
     assert len(seen) == 1
 
 
-def test_price_change_does_not_change_report_evidence():
-    from src.analysis.pro_worker import evidence_hash
-    data = SimpleNamespace(quarters=[], excerpt="same filing", disclosures=[], is_estimate=False, price={"close": 100})
-    before = evidence_hash(data)
-    data.price = {"close": 200}
-    assert evidence_hash(data) == before
-    data.disclosures = [{"rcept_no": "new-important-filing"}]
-    assert evidence_hash(data) != before
-
-
 def test_empty_queue_has_zero_model_or_auth_calls(monkeypatch):
     from src.analysis import pro_worker
     import src.db.supabase_client as db

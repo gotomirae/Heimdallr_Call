@@ -65,23 +65,17 @@ def test_listener_reuses_complete_catalog_and_refreshes_expired_cache(tmp_path, 
     assert fetch.call_count == 2
 
 
-def test_listener_database_failure_does_not_consume_telegram_updates(tmp_path, monkeypatch):
-    from postgrest.exceptions import APIError
+def test_retired_listener_does_not_consume_telegram_updates(monkeypatch, capsys):
     from telegram_bridge import listener_once
-    import json
 
-    monkeypatch.setattr(listener_once, "HEALTH", tmp_path / "health.json")
-    monkeypatch.setattr(listener_once, "TelegramClient", lambda: SimpleNamespace(token="test"))
-    monkeypatch.setattr(listener_once, "bot_id_of", lambda _: listener_once.HEIMDALLR_BOT_ID)
-    monkeypatch.setattr(listener_once, "allowed_chats", lambda: {"111"})
-    error = APIError({"message": "restricted", "code": 402, "hint": "",
-                      "details": "exceed_egress_quota"})
-    monkeypatch.setattr(listener_once, "load_listener_catalogs", Mock(side_effect=error))
-    receive = Mock()
+    read = Mock(side_effect=AssertionError("retired listener must not load the catalog"))
+    receive = Mock(side_effect=AssertionError("retired listener must not poll Telegram"))
+    monkeypatch.setattr(listener_once, "load_listener_catalogs", read)
     monkeypatch.setattr(listener_once, "poll_once", receive)
-    assert listener_once.main() == 1
+    assert listener_once.main() == 0
+    assert '"retired"' in capsys.readouterr().out
+    read.assert_not_called()
     receive.assert_not_called()
-    assert json.loads(listener_once.HEALTH.read_text())["last_error"] == "SUPABASE_EGRESS_QUOTA"
 
 
 @pytest.fixture

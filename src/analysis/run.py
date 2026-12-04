@@ -435,6 +435,8 @@ def main() -> int:
     parser.add_argument("--env", default=ENV_PROD, choices=[ENV_PROD, ENV_DEV])
     parser.add_argument("--save", action="store_true")
     args = parser.parse_args()
+    if args.call or args.save:
+        parser.error("Heimdallr 기업 분석 실행이 종료되었습니다.")
 
     year, quarter = (int(x) for x in args.quarter.split("."))
     data = build_input(args.code, year=year, quarter=quarter, allow_fetch=True)

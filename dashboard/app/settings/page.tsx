@@ -95,14 +95,14 @@ export default async function SettingsPage() {
         </p>
       </div>
 
-      <Card title="분석 실행·비용" note="ChatGPT Pro로 로그인한 Codex가 작성·검수합니다.">
+      <Card title="시장·전략 보고서 및 비용" note="ChatGPT Pro로 로그인한 Codex가 작성·검수합니다.">
         <div className="grid gap-x-6 sm:grid-cols-2">
           <Row label="모델" value={constants.pro_analysis.model} />
           <Row label="추가 API 사용" value="없음" />
           <Row label="추가 크레딧 자동 구매" value="사용 안 함" />
           <Row label="사용량 한도 도달" value="저장 후 갱신 시각까지 대기" />
           <Row label="변동 지표" value="한국 평일 16시 · 공휴일 제외" />
-          <Row label="해설·보고서" value="분석 버튼 요청 시" />
+          <Row label="보고서" value="시장·전략 요청 시" />
         </div>
         <p className="mt-3 text-sm">Pro 구독료와 저장소·호스팅·PC 전기료는 별도입니다. Pro 포함 사용량은 유한하며 다른 Codex 작업과 공유합니다.</p>
         <details className="mt-4 text-sm">
