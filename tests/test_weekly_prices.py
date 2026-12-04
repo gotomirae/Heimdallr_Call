@@ -36,16 +36,52 @@ def test_recent_periodic_targets_skip_already_refreshed_final(monkeypatch):
              "fiscal_quarter": 2, "disclosed_at": disclosed},
             {"code": "000002", "doc_type": "periodic", "fiscal_year": 2026,
              "fiscal_quarter": 2, "disclosed_at": disclosed},
+            {"code": "000003", "doc_type": "periodic", "fiscal_year": 2026,
+             "fiscal_quarter": 2, "disclosed_at": disclosed},
+            {"code": "000004", "doc_type": "periodic", "fiscal_year": 2026,
+             "fiscal_quarter": 2, "disclosed_at": disclosed, "report_nm": "[첨부정정]반기보고서"},
         ],
         "quarterly_fundamentals": [
             {"code": "000001", "fiscal_year": 2026, "fiscal_quarter": 2,
-             "is_estimate": False, "updated_at": date.today().isoformat()},
+             "is_estimate": False, "revenue": 100, "op": 0, "updated_at": date.today().isoformat()},
             {"code": "000002", "fiscal_year": 2026, "fiscal_quarter": 2,
              "is_estimate": True, "updated_at": date.today().isoformat()},
+            {"code": "000003", "fiscal_year": 2026, "fiscal_quarter": 2,
+             "is_estimate": False, "revenue": None, "op": 10, "updated_at": date.today().isoformat()},
         ],
     }
     monkeypatch.setattr(
         "src.finance.backfill.select_all", lambda table, columns: rows[table]
     )
     targets = recent_periodic_targets(3)
-    assert [row["code"] for row in targets] == ["000002"]
+    assert [row["code"] for row in targets] == ["000002", "000003"]
+
+
+def test_same_receipt_standalone_fallback_recovers_and_preserves_scope(monkeypatch):
+    from src.finance import backfill
+    from src.collectors.dart_financials import FetchStats
+
+    calls = []
+    def single(corp, year, quarter, scope, **kwargs):
+        calls.append(scope)
+        return [
+            {"account_id": account, "thstrm_amount": amount, "thstrm_add_amount": "700",
+             "currency": "KRW", "fs_div": scope, "thstrm_nm": "제 17 기 3분기",
+             "sj_div": "IS", "rcept_no": "20261113000054"}
+            for account, amount in (("ifrs-full_Revenue", "100"), ("dart_OperatingIncomeLoss", "10"),
+                                    ("ifrs-full_ProfitLoss", "0"))
+        ]
+    monkeypatch.setattr(backfill, "fetch_single_all", single)
+    monkeypatch.setattr(backfill, "sleep", lambda seconds: None)
+    target = {"code": "206650", "fiscal_year": 2026, "fiscal_quarter": 3, "rcept_no": "20261113000054"}
+    stats = FetchStats(fs_div_fixed={"00927558": "CFS"})
+    rows = []
+    assert backfill._recover_periodic_income(rows, 2026, [target], {"00927558": "206650"}, stats, {}) == 1
+    assert (rows[0]["revenue"], rows[0]["op"], rows[0]["np"]) == (100, 10, 0)
+    assert rows[0]["is_estimate"] is False
+    assert calls == ["CFS"]
+    # A newly detected correction must never reuse the XBRL response for the old receipt.
+    rows = []
+    target["rcept_no"] = "20261113000055"
+    assert backfill._recover_periodic_income(rows, 2026, [target], {"00927558": "206650"}, stats, {}) == 0
+    assert rows == []

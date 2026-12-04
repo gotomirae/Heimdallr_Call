@@ -1159,6 +1159,8 @@ Fear & Greed × 나스닥100 비교는 기존 60거래일을 지난 12개월로 
 
 현재 예약은 한국 평일 16시 `universe_daily`(한국 공휴일 제외), 실적 시즌 2시간 `disclosure_poll`이다. 로컬 `HeimdallrProAnalysisRunner`가 1분마다 Python으로 승인 큐를 확인하며 빈 큐에는 모델을 호출하지 않는다. 기존 `kairos-intake`와 Windows DashboardAnalysis/KairosDeckRunner는 사용자 승인 후 중지한다. 이전 LLM/전략/매크로 별도 예약은 비활성이다. 정확한 운영 적용 여부는 세션 실측과 `adr50_schedules.sql`을 따른다.
 
+공시 수집은 시즌에 KST 짝수 시 정각에 시작하고, GitHub가 같은 슬롯 20분에 예비로 호출한다. 비시즌에는 한국 거래일 16시 슬롯만 실행한다. 최초로 승인된 슬롯에 완료 표식을 기록한다. 필수 공시·정량 선별·최근 7일 동일 분기 ★·○ 알림을 완료한 뒤 계약·발췌·과거 GPM을 보충한다. 별도 재무 또는 통화가 바뀐 수치를 기존 비교계열에 섞지 않는다.
+
 ### 이전 예약 기록 (ADR50으로 대체)
 
 | 워크플로우 | 스케줄 (UTC) | 내용 |

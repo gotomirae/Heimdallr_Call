@@ -63,6 +63,29 @@ def test_dry_run_records_nothing(wired):
     assert wired == []
 
 
+def test_flash_limit_counts_pending_recent_alerts_and_reports_send_failure(monkeypatch):
+    from src.notify.telegram import TelegramClient
+
+    attempts = []
+    monkeypatch.setattr(batch, "select_all", lambda table, columns: [])
+    monkeypatch.setattr(batch, "notify_targets", lambda: list(TARGETS))
+    monkeypatch.setattr(batch, "recent_flash_periods", lambda days: {
+        ("417840", 2026, 2), ("166090", 2026, 2), ("004000", 2026, 2),
+    })
+    monkeypatch.setattr(batch, "already_sent", lambda code, *_: code == "417840")
+    monkeypatch.setattr(batch, "build_flash_context", lambda *args: {})
+    monkeypatch.setattr(batch, "flash_message", lambda ctx: "")
+
+    def send(client: TelegramClient, **kwargs):
+        attempts.append(kwargs["code"])
+        client.stats.failed += 1
+        return False
+
+    monkeypatch.setattr(batch, "send_once", send)
+    assert batch.run_flash(send=True, limit=1, recent_days=7) == 1
+    assert attempts == ["004000"]
+
+
 def test_suppress_marks_every_target(wired):
     """상한을 적용하지 않는다 — 일부만 억제하면 **나머지가 다음 실행에 그대로 나간다.**"""
     batch.run_suppress(save=True, reason="이미 발표가 끝난 분기")

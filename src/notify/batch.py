@@ -41,7 +41,6 @@ from src.db.supabase_client import get_client, select_all
 from src.notify.run import build_flash_context
 from src.notify.telegram import (
     TelegramClient,
-    TelegramError,
     already_sent,
     record_notification,
     send_once,
@@ -168,20 +167,61 @@ def notify_targets() -> list[dict]:
     return rows
 
 
-def run_flash(send: bool, limit: int) -> int:
+def recent_flash_periods(days: int) -> set[tuple[str, int, int]]:
+    """A scheduled flash needs a recent disclosure for its exact fiscal period."""
+    cutoff = (datetime.now(KST) - timedelta(days=days)).replace(hour=0, minute=0, second=0, microsecond=0)
+    db = get_client()
+    periods = set()
+    for table, filters in (
+        ("earnings_disclosures", {"doc_type": "periodic"}),
+        ("quarterly_fundamentals", {"is_estimate": True}),
+    ):
+        columns = "code,fiscal_year,fiscal_quarter"
+        order_columns = ("fiscal_year", "fiscal_quarter", "fs_div")
+        if table == "earnings_disclosures":
+            columns += ",report_nm"
+            order_columns = ("rcept_no",)
+        offset = 0
+        while True:
+            query = db.table(table).select(columns).gte("disclosed_at", cutoff.isoformat())
+            for column, value in filters.items():
+                query = query.eq(column, value)
+            query = query.order("disclosed_at").order("code")
+            for column in order_columns:
+                query = query.order(column)
+            page = query.range(offset, offset + 999).execute().data or []
+            for row in page:
+                name = "".join((row.get("report_nm") or "").split())
+                if any(tag in name for tag in ("[첨부정정]", "[첨부추가]")):
+                    continue
+                if row["fiscal_year"] is not None and row["fiscal_quarter"] is not None:
+                    periods.add((row["code"], row["fiscal_year"], row["fiscal_quarter"]))
+            if len(page) < 1000:
+                break
+            offset += 1000
+    return periods
+
+
+def run_flash(send: bool, limit: int, recent_days: int | None = None) -> int:
     names = {u["code"]: u["name"] for u in select_all("krx_universe", "code,name")}
     targets = notify_targets()
+    if recent_days is not None:
+        periods = recent_flash_periods(recent_days)
+        targets = [r for r in targets if (r["code"], r["fiscal_year"], r["fiscal_quarter"]) in periods]
     print(f"발송 대상(★/○) {len(targets)}종목 · 상한 {limit}")
 
     client = TelegramClient()
-    sent = skipped = failed = 0
-    for row in targets[:limit]:
+    sent = skipped = failed = attempted = 0
+    for row in targets:
+        if attempted >= limit:
+            break
         code, year, quarter = row["code"], row["fiscal_year"], row["fiscal_quarter"]
         label = f"{row['grade']} {names.get(code, code)}({code}) {year}.{quarter}Q"
 
         if already_sent(code, year, quarter, KIND_FLASH):
             skipped += 1
             continue
+        attempted += 1
         if not send:
             print(f"  [미발송] {label} 점수 {(active_score(row) or 0):.1f}")
             continue
@@ -195,12 +235,13 @@ def run_flash(send: bool, limit: int) -> int:
             )
             sent += ok
             print(f"  {'✓' if ok else '✗'} {label}")
-        except (TelegramError, Exception) as exc:  # 한 종목 실패가 나머지를 막지 않는다
+        except Exception as exc:  # 한 종목 실패가 나머지를 막지 않는다
             failed += 1
             print(f"  ⚠ {label}: {type(exc).__name__}: {str(exc)[:80]}")
 
+    failed += client.stats.failed
     print(f"\n발송 {sent} · 중복 건너뜀 {skipped} · 실패 {failed}")
-    return 0
+    return int(failed > 0)
 
 
 def run_suppress(save: bool, reason: str) -> int:
@@ -350,6 +391,7 @@ def main() -> int:
                         help="억제 사유(이력에 함께 남는다)")
     parser.add_argument("--limit", type=int, default=FLASH_DAILY_MAX,
                         help="한 실행에서 보낼 즉시 알림 상한")
+    parser.add_argument("--recent-days", type=int, help="해당 기간에 공시된 분기의 즉시 알림만 처리")
     args = parser.parse_args()
 
     line = "═" * 72
@@ -361,7 +403,7 @@ def main() -> int:
     elif args.digest:
         result = run_digest(args.send)
     else:
-        result = run_flash(args.send, args.limit)
+        result = run_flash(args.send, args.limit, args.recent_days)
     print(line)
     return result
 

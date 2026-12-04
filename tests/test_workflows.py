@@ -290,7 +290,7 @@ def test_periodic_disclosure_collects_facts_without_automatic_analysis():
     import yaml
     text = _text(WORKFLOWS / "disclosure_poll.yml")
     spec = yaml.safe_load(text)
-    assert _trigger_map(spec)["schedule"] == [{"cron": "0 1-23/2 * * *"}]
+    assert _trigger_map(spec)["schedule"] == [{"cron": "20 1-23/2 * * *"}]
     assert "src.finance.backfill" in text and "src.analysis.batch" not in text
     assert "operating_calendar disclosure" in text
 
@@ -304,6 +304,13 @@ def test_disclosure_reuses_the_same_dart_listing_and_allows_time_to_finish():
     assert '--save --ingest' in collectors[0]["run"]
     assert collectors[0]["env"]["TZ"] == "Asia/Seoul"
     assert job["timeout-minutes"] >= 30
+    steps = job["steps"]
+    alert = next(i for i, s in enumerate(steps) if "src.notify.batch --flash --send" in s.get("run", ""))
+    mark = steps[alert + 1]
+    assert mark["env"]["SLOT_START"] == "${{ steps.season.outputs.slot_start }}"
+    assert '--complete --slot-start "$SLOT_START"' in mark["run"]
+    for step in steps[alert + 2:]:
+        assert step["continue-on-error"] and step["run"].startswith("timeout ")
 
 
 def test_order_disclosure_backfills_ten_quarters():
