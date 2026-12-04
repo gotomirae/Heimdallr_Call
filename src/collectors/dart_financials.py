@@ -10,6 +10,7 @@ fs_div는 **종목별로 하나를 고정**한다(T2). 분기마다 CFS↔OFS가
 
 from __future__ import annotations
 
+import re
 import time
 from collections import defaultdict
 from dataclasses import dataclass, field
@@ -33,6 +34,11 @@ ACCOUNT_ALIASES: dict[str, tuple[str, ...]] = {
     "revenue": ("매출액", "수익(매출액)", "영업수익", "매출", "영업수익(매출액)"),
     "op": ("영업이익", "영업이익(손실)"),
     "np": ("당기순이익", "당기순이익(손실)"),
+}
+_INCOME_ACCOUNT_IDS = {
+    "revenue": {"ifrs-full_Revenue", "ifrs_Revenue"},
+    "op": {"dart_OperatingIncomeLoss"},
+    "np": {"ifrs-full_ProfitLoss", "ifrs_ProfitLoss"},
 }
 
 REQUEST_INTERVAL_SEC = 0.4  # DART 부하 배려
@@ -132,8 +138,10 @@ def fetch_multi_account(
     if stats is not None:
         stats.status_counts[status] += 1
     # '013' = 조회된 데이터 없음. 정상 케이스다(아직 미제출 등) — 예외로 올리지 않는다.
-    if status != "000":
+    if status == "013":
         return []
+    if status != "000":
+        raise RuntimeError(f"OpenDART 주요계정 조회 실패: year={year} quarter={quarter} status={status!r}")
     rows = body.get("list") or []
     if stats is not None:
         stats.records += len(rows)
@@ -216,6 +224,29 @@ def extract_figures(
             fiscal_term=fiscal_term_of(match.get("thstrm_nm")),
         )
     return figures
+
+
+def verified_standalone_income(
+    rows: list[dict], receipt: str, quarter: int, scope: str,
+) -> dict[str, int]:
+    """Use OpenDART's explicit three-month column for a matched quarterly statement."""
+    if quarter not in (1, 3) or not receipt:
+        return {}
+    period = re.compile(rf"(?<!\d){quarter}\s*분기\s*$")
+    income = [
+        r for r in rows
+        if r.get("sj_div") in {"IS", "CIS"} and r.get("rcept_no") == receipt
+        and r.get("fs_div") == scope and r.get("currency") == "KRW"
+        and period.search(r.get("thstrm_nm") or "")
+    ]
+    values = {}
+    for field, ids in _INCOME_ACCOUNT_IDS.items():
+        amounts = {
+            _to_int(r.get("thstrm_amount")) for r in income if r.get("account_id") in ids
+        } - {None}
+        if len(amounts) == 1:
+            values[field] = amounts.pop()
+    return values if {"revenue", "op"} <= values.keys() else {}
 
 
 def report_term(rows: list[dict]) -> int | None:

@@ -9,12 +9,17 @@
 from __future__ import annotations
 
 import argparse
+from collections import defaultdict
 from datetime import date, datetime, timedelta, timezone
+from time import sleep
 
 from src.collectors.dart_financials import (
+    REQUEST_INTERVAL_SEC,
     FetchStats,
     collect_year,
     detect_restatement,
+    fetch_single_all,
+    verified_standalone_income,
 )
 from src.config.constants import (
     DART_MULTI_ACNT_BATCH_SIZE,
@@ -204,9 +209,11 @@ def recent_periodic_targets(days: int) -> list[dict]:
     disclosures = [
         row for row in select_all(
             "earnings_disclosures",
-            "code,doc_type,fiscal_year,fiscal_quarter,disclosed_at,detected_at,rcept_no",
+            "code,doc_type,report_nm,fiscal_year,fiscal_quarter,disclosed_at,detected_at,rcept_no",
         )
         if row.get("doc_type") == "periodic"
+        and not any(tag in "".join((row.get("report_nm") or "").split())
+                    for tag in ("[첨부정정]", "[첨부추가]"))
         and row.get("fiscal_year") is not None
         and row.get("fiscal_quarter") is not None
         and str(row.get("disclosed_at") or "")[:10] >= cutoff
@@ -221,10 +228,11 @@ def recent_periodic_targets(days: int) -> list[dict]:
     refreshed: dict[tuple[str, int, int], str] = {}
     for row in select_all(
         "quarterly_fundamentals",
-        "code,fiscal_year,fiscal_quarter,is_estimate,updated_at",
+        "code,fiscal_year,fiscal_quarter,is_estimate,revenue,op,updated_at",
     ):
         key = (row["code"], row["fiscal_year"], row["fiscal_quarter"])
-        if key not in wanted or row.get("is_estimate") is not False:
+        if (key not in wanted or row.get("is_estimate") is not False
+                or row.get("revenue") is None or row.get("op") is None):
             continue
         updated = str(row.get("updated_at") or "")
         if updated > refreshed.get(key, ""):
@@ -251,7 +259,10 @@ def codes_from_recent_periodic(days: int) -> list[str]:
     return sorted({row["code"] for row in recent_periodic_targets(days)})
 
 
-def save_all(limit: int | None, years: list[int], codes: list[str] | None = None) -> int:
+def save_all(
+    limit: int | None, years: list[int], codes: list[str] | None = None,
+    *, periodic_targets: list[dict] | None = None,
+) -> int:
     universe = select_all(
         "krx_universe",
         "code,name,corp_code,is_excluded",
@@ -268,20 +279,27 @@ def save_all(limit: int | None, years: list[int], codes: list[str] | None = None
     by_corp = {r["corp_code"]: r["code"] for r in targets}
     corp_codes = list(by_corp)
     target_codes = set(by_corp.values())
-    preliminary = {
-        (r["code"], r["fiscal_year"], r["fiscal_quarter"], r["fs_div"]): r
-        for r in select_all(
+    existing = [
+        r for r in select_all(
             "quarterly_fundamentals",
             "code,fiscal_year,fiscal_quarter,fs_div,revenue,op,np,is_estimate",
         )
-        if r["code"] in target_codes and r.get("is_estimate") is True
+        if r["code"] in target_codes
+    ]
+    preliminary = {
+        (r["code"], r["fiscal_year"], r["fiscal_quarter"], r["fs_div"]): r
+        for r in existing if r["is_estimate"] is True
     }
+    pinned = {}
+    if periodic_targets is not None:
+        for row in sorted(existing, key=lambda r: (r["is_estimate"] is False, r["fiscal_year"], r["fiscal_quarter"])):
+            pinned[row["code"]] = row["fs_div"]
 
     print(f"대상 {len(corp_codes)}종목 × {len(years)}개 연도 "
           f"× 4보고서 = 예상 "
           f"{-(-len(corp_codes) // DART_MULTI_ACNT_MAX_CORP_CODES) * 4 * len(years)}콜")
 
-    stats = FetchStats()
+    stats = FetchStats(fs_div_fixed={corp: pinned[code] for corp, code in by_corp.items() if code in pinned})
     db = get_client()
     written = 0
     # ★ 최신 연도부터 돌아 fs_div를 먼저 확정하고, 과거 연도에 그 기준을 강제한다 (T2).
@@ -295,11 +313,22 @@ def save_all(limit: int | None, years: list[int], codes: list[str] | None = None
             code = by_corp.get(corp_code)
             if code:
                 payload.extend(_rows_for_db(company, code, year, preliminary))
-        for i in range(0, len(payload), 500):
-            db.table("quarterly_fundamentals").upsert(
-                payload[i : i + 500],
-                on_conflict="code,fiscal_year,fiscal_quarter,fs_div",
-            ).execute()
+        if periodic_targets:
+            recovered = _recover_periodic_income(
+                payload, year, periodic_targets, by_corp, stats, preliminary,
+            )
+            if recovered:
+                print(f"  공식 단일회사 손익계산서 3개월 금액 {recovered}행 복구")
+        by_fields = defaultdict(list)
+        for row in payload:
+            by_fields[frozenset(row)].append(row)
+        for rows in by_fields.values():
+            for i in range(0, len(rows), 500):
+                db.table("quarterly_fundamentals").upsert(
+                    rows[i : i + 500],
+                    on_conflict="code,fiscal_year,fiscal_quarter,fs_div",
+                    default_to_null=False,
+                ).execute()
         written += len(payload)
         print(f"  {year}: {len(results)}사 → {len(payload)}행 저장")
 
@@ -314,7 +343,7 @@ def save_all(limit: int | None, years: list[int], codes: list[str] | None = None
 
     # 이전 실행이 남긴 다른 기준의 행을 정리한다(같은 종목에 두 기준이 남으면 T2 위반).
     stale = 0
-    for corp_code, fs_div in stats.fs_div_fixed.items():
+    for corp_code, fs_div in (stats.fs_div_fixed.items() if periodic_targets is None else ()):
         code = by_corp.get(corp_code)
         if code:
             removed = (
@@ -338,6 +367,47 @@ def save_all(limit: int | None, years: list[int], codes: list[str] | None = None
     return 0
 
 
+def _recover_periodic_income(payload, year, targets, by_corp, stats, preliminary) -> int:
+    """Fill an interim gap with receipt- and basis-matched OpenDART figures."""
+    by_code = {code: corp for corp, code in by_corp.items()}
+    indexed = {(row["code"], row["fiscal_quarter"]): row for row in payload}
+    recovered = 0
+    for target in targets:
+        code, quarter = target["code"], target["fiscal_quarter"]
+        corp = by_code.get(code)
+        if corp is None or target["fiscal_year"] != year or quarter not in (1, 3):
+            continue
+        current = indexed.get((code, quarter))
+        if current and current["revenue"] is not None and current["op"] is not None:
+            continue
+        pinned = stats.fs_div_fixed.get(corp)
+        for scope in (pinned,) if pinned else ("CFS", "OFS"):
+            sleep(REQUEST_INTERVAL_SEC)
+            rows = fetch_single_all(corp, year, quarter, scope, stats=stats)
+            figures = verified_standalone_income(rows, target["rcept_no"], quarter, scope)
+            if not figures:
+                # Existence of a consolidated statement bars a separate-basis substitute.
+                if rows:
+                    break
+                continue
+            row = current if current is not None else {
+                "code": code, "fiscal_year": year, "fiscal_quarter": quarter,
+                "fs_div": scope, "source": "dart_periodic", "is_estimate": False,
+                "revenue": None, "op": None, "np": None,
+                "updated_at": datetime.now(timezone.utc).isoformat(),
+            }
+            row.update({field: value for field, value in figures.items() if row[field] is None})
+            delta = preliminary_delta(preliminary.get((code, year, quarter, scope)), row)
+            if delta:
+                row["delta_from_preliminary"] = delta
+            if current is None:
+                payload.append(row)
+            stats.fs_div_fixed[corp] = scope
+            recovered += 1
+            break
+    return recovered
+
+
 def main() -> int:
     enable_utf8_stdout()
     parser = argparse.ArgumentParser(description="P2 분기 재무 백필")
@@ -356,6 +426,7 @@ def main() -> int:
     years = list(range(DATA_START_YEAR, this_year + 1))
 
     codes = None
+    periodic_targets = None
     if args.recent_periodic_days:
         periodic_targets = recent_periodic_targets(args.recent_periodic_days)
         codes = sorted({row["code"] for row in periodic_targets})
@@ -375,7 +446,7 @@ def main() -> int:
 
     if args.spot or not args.save:
         return spot_check(years)
-    result = save_all(args.limit, years, codes)
+    result = save_all(args.limit, years, codes, periodic_targets=periodic_targets)
     if result == 0 and args.recent_periodic_days and codes:
         # 같은 분기 정정은 손익뿐 아니라 CF·BS 근거도 바꿀 수 있다.
         from src.finance.detail import run as refresh_detail

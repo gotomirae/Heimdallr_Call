@@ -36,10 +36,6 @@ jobs:
         begin=$(date -d '7 days ago' +%Y%m%d)
         end=$(date +%Y%m%d)
         python -m src.collectors.replay --begin "$begin" --end "$end" --save --ingest 200
-    - name: 수시 계약 구조화 · 개별 실패 격리
-      if: steps.season.outputs.run == 'true'
-      continue-on-error: true
-      run: python -m src.collectors.order_contract_run --limit 100 --save
     - name: 정기보고서 감지 · 확정 재무 갱신
       if: steps.season.outputs.run == 'true'
       run: python -m src.finance.backfill --save --recent-periodic-days 7
@@ -50,32 +46,44 @@ jobs:
       if: steps.season.outputs.run == 'true'
       run: python -m src.screener.run --save
     - name: 새 게이트 통과 종목 정밀 재무
+      id: detail
       if: steps.season.outputs.run == 'true'
-      run: python -m src.finance.detail --save --limit 4
-    - name: 정밀 재무 반영 스크리닝
-      if: steps.season.outputs.run == 'true'
-      run: python -m src.screener.run --save
-    - name: 과거 분기 GPM 점진 보충
-      if: steps.season.outputs.run == 'true'
-      timeout-minutes: 2
       continue-on-error: true
-      run: python -m src.finance.detail --gpm-history --save --limit 4
-    - name: 확정실적 원인 분석용 정기보고서 근거
-      if: steps.season.outputs.run == 'true'
-      run: python -m src.collectors.excerpt_run --save --limit 4 --max-seconds 120
+      run: timeout --kill-after=10s 2m python -m src.finance.detail --save --limit 4
+    - name: 정밀 재무 반영 스크리닝
+      if: steps.detail.outcome == 'success'
+      run: python -m src.screener.run --save
     - name: ⚡ 즉시 알림
       if: steps.season.outputs.run == 'true'
       env:
         NOTIFY_INPUT: ${{ inputs.notify }}
-      run: "# ★ 끄더라도 드라이런은 돌린다 — 무엇이 나갔을 것인지 로그에 남는다.\n#   조용히 건너뛰면 \"발송 대상이 없었는지 스텝이 안 돌았는지\"를 구분할 수 없다.\nif [\
-        \ \"$NOTIFY_INPUT\" = \"false\" ]; then\n  echo \"즉시 알림 OFF — 수동 실행에서 명시적으로 껐다 (드라이런만 한다)\"\n  python -m\
-        \ src.notify.batch --flash\nelse\n  python -m src.notify.batch --flash --send\nfi\n"
+      run: |
+        if [ "$NOTIFY_INPUT" = "false" ]; then
+          python -m src.notify.batch --flash --recent-days 7
+        else
+          python -m src.notify.batch --flash --send --recent-days 7
+        fi
     - name: 공시 슬롯 완료표식
       if: steps.season.outputs.run == 'true'
-      run: python -m src.utils.operating_calendar disclosure --complete
+      env:
+        SLOT_START: ${{ steps.season.outputs.slot_start }}
+      run: python -m src.utils.operating_calendar disclosure --complete --slot-start "$SLOT_START"
+    - name: 수시 계약 구조화 · 개별 실패 격리
+      if: steps.season.outputs.run == 'true'
+      continue-on-error: true
+      run: timeout --kill-after=10s 2m python -m src.collectors.order_contract_run --limit 100 --save
+    - name: 확정실적 원인 분석용 정기보고서 근거
+      if: steps.season.outputs.run == 'true'
+      continue-on-error: true
+      run: timeout --kill-after=10s 3m python -m src.collectors.excerpt_run --save --limit 4 --max-seconds 120
+    - name: 과거 분기 GPM 점진 보충
+      if: steps.season.outputs.run == 'true'
+      continue-on-error: true
+      run: timeout --kill-after=10s 2m python -m src.finance.detail --gpm-history --save --limit 4
 'on':
   schedule:
-  - cron: 0 1-23/2 * * *
+  # Primary dispatch remains at :00 via Supabase. GitHub retries the same slot.
+  - cron: 20 1-23/2 * * *
   workflow_dispatch:
     inputs:
       notify:

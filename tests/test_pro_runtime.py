@@ -31,6 +31,30 @@ def test_season_includes_annual_report_window():
     assert not calendar.earnings_season(date(2026, 6, 1))
 
 
+@pytest.mark.parametrize(("local", "slot", "allowed"), [
+    ("2027-01-14T16:20+09:00", "disclosure-8", True),
+    ("2027-01-14T17:59+09:00", "disclosure-8", True),
+    ("2027-01-14T18:00+09:00", "disclosure-9", False),
+    ("2027-01-15T00:20+09:00", "disclosure-0", True),
+    ("2027-01-16T22:00+09:00", "disclosure-11", True),
+    ("2027-04-01T00:00+09:00", "disclosure-0", False),
+])
+def test_disclosure_slots_include_same_slot_retry_and_season_weekends(local, slot, allowed):
+    at = datetime.fromisoformat(local)
+    assert calendar.disclosure_slot(at) == (at.date(), slot, allowed)
+
+
+def test_disclosure_completion_preserves_the_gate_slot_across_midnight(monkeypatch):
+    from src.db import job_runs
+
+    recorded = []
+    monkeypatch.setattr(job_runs, "mark_complete", lambda slot, day: recorded.append((slot, day)))
+    monkeypatch.setattr("sys.argv", ["calendar", "disclosure", "--complete",
+                                    "--slot-start", "2027-02-28T23:58:00+09:00"])
+    assert calendar.main() == 0
+    assert recorded == [("disclosure-11", date(2027, 2, 28))]
+
+
 def test_api_providers_fail_before_client_or_network():
     from src.llm.registry import resolve_provider
     from src.llm.providers.anthropic import AnthropicProvider
