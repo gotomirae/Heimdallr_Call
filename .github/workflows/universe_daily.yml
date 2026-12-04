@@ -44,6 +44,9 @@ jobs:
       KOREA_EXTRA_HOLIDAYS: ${{ vars.KOREA_EXTRA_HOLIDAYS }}
       HEIMDALLR_DAILY_INDICATORS_ALLOWED: 'true'
     steps:
+    - name: 컨센서스 종료 시각 설정
+      # 전체 210분 중 마지막 15분은 선별·매크로 저장에 남긴다.
+      run: echo "CONSENSUS_DEADLINE=$(( $(date +%s) + 195 * 60 ))" >> "$GITHUB_ENV"
     - uses: actions/checkout@v7
     - uses: actions/setup-python@v7
       with:
@@ -75,7 +78,15 @@ jobs:
       working-directory: dashboard
       run: node scripts/refresh-indicator-details.cjs
     - name: 네이버 컨센서스 · 확정 및 선행 PER
-      run: python -m src.collectors.consensus_run --save
+      id: consensus
+      continue-on-error: true
+      run: |
+        remaining=$(( CONSENSUS_DEADLINE - $(date +%s) ))
+        if (( remaining <= 0 )); then
+          echo "::warning::컨센서스 수집 시간이 부족해 다음 예비 실행에서 재시도합니다."
+          exit 1
+        fi
+        timeout --kill-after=10s "${remaining}s" python -m src.collectors.consensus_run --save
     - name: 스크리닝 재계산
       run: python -m src.screener.run --save
     - name: 분기말·주간 주가
@@ -88,10 +99,10 @@ jobs:
         \  git config user.email \"41898282+github-actions[bot]@users.noreply.github.com\"\n  git add dashboard/lib/macro-daily.json\n\
         \  git commit -m \"chore: refresh daily dynamic indicators\"\n  git pull --rebase origin main\n  git push origin HEAD:main\n\
         fi"
-    - name: 상세 지표 미완료 확인
-      if: steps.details.outcome == 'failure'
+    - name: 상세 지표·컨센서스 미완료 확인
+      if: steps.details.outcome == 'failure' || steps.consensus.outcome == 'failure'
       run: |
-        echo "상세 지표 일부 수집 실패 — 나머지 지표는 갱신했으며 완료 표식은 남기지 않습니다."
+        echo "상세 지표 또는 컨센서스 미완료. 완료 표식 없이 예비 실행에서 재시도합니다."
         exit 1
     - name: 오늘 완료 표식
       run: python -m src.db.job_runs done --job universe_daily --run-id ${{ github.run_id }}
