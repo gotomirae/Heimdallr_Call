@@ -331,7 +331,8 @@ def test_same_day_correction_detected_after_original_collection(monkeypatch):
     today = date.today().isoformat()
     d = {"code": "000001", "doc_type": "periodic", "fiscal_year": 2026, "fiscal_quarter": 2,
          "disclosed_at": today, "detected_at": today + "T08:00:00+00:00"}
-    f = {**d, "is_estimate": False, "updated_at": today + "T07:00:00+00:00"}
+    f = {**d, "is_estimate": False, "revenue": 100, "op": 10,
+         "updated_at": today + "T07:00:00+00:00"}
     tables = {"earnings_disclosures": [d], "quarterly_fundamentals": [f]}
     monkeypatch.setattr("src.finance.backfill.select_all", lambda table, *a, **k: tables[table])
     assert recent_periodic_targets(7) == [d]
