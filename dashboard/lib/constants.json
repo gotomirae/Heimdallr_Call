@@ -38,8 +38,62 @@
   "dashboard_price_fallback_query_codes": 100,
   "dashboard_parallel_pages": 6,
   "dashboard_consensus_window_hours": 36,
+  "dashboard_price_newest_lookback_days": 14,
+  "macro_refresh": {
+    "morning_hour_kst": 7,
+    "afternoon_hour_kst": 16,
+    "grace_hours": 1
+  },
   "discovery_initial_rows": 120,
   "discovery_row_step": 120,
+  "recommendation": {
+    "axis_weights": {
+      "continuation": 40,
+      "trigger": 30,
+      "early": 30
+    },
+    "continuation_weights": {
+      "prev_gate": 1,
+      "next_quarter_consensus": 1,
+      "revision": 1,
+      "llm_genuine": 1
+    },
+    "next_quarter_slowing_points": 0.5,
+    "trigger_horizon_months": 3,
+    "trigger_impact_points": {
+      "high": 1.0,
+      "medium": 0.6,
+      "low": 0.3
+    },
+    "trigger_excluded_kinds": [
+      "실적",
+      "실적확인"
+    ],
+    "contract_lookback_days": 30,
+    "contract_tiers": [
+      [
+        10.0,
+        1.0
+      ],
+      [
+        5.0,
+        0.5
+      ]
+    ],
+    "early_weights": {
+      "pri": 2,
+      "ret_3m": 1,
+      "ret_5d": 1
+    },
+    "pri_low": 40,
+    "pri_high": 65,
+    "pri_mid_points": 0.5,
+    "ret3m_band_pct": [
+      -15.0,
+      30.0
+    ],
+    "ret5d_max_pct": 15.0
+  },
   "discovery_ranking": {
     "sector_min_candidates": 3,
     "sector_top_n": 3

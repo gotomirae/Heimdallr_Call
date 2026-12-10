@@ -8,7 +8,7 @@ import constants from "@/lib/constants.json";
 import "./globals.css";
 
 // ★ Supabase가 서울(ap-northeast-2)에 있다. 함수가 기본 리전(iad1, 미국 동부)에서 돌면
-//   DB 왕복마다 태평양을 건너 한 화면이 수십 번 ×180ms를 기다린다(T311). vercel.json과 함께 고정한다.
+//   DB 왕복마다 태평양을 건너 한 화면이 수십 번 ×180ms를 기다린다(T313). vercel.json과 함께 고정한다.
 export const preferredRegion = "icn1";
 
 export const metadata: Metadata = {

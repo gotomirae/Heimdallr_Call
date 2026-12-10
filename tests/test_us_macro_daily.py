@@ -207,3 +207,33 @@ def test_official_events_have_direct_sources_and_at_most_three_gold_stars():
     assert all(event["url"].startswith("https://") for event in MACRO_EVENTS)
     assert all("/schedule/news_release/" in event["url"] for event in MACRO_EVENTS if event["source"] == "BLS")
     assert all(event["url"].endswith("/full") for event in MACRO_EVENTS if event["source"] == "BEA")
+
+
+def test_rule_summary_refreshes_with_the_numbers_it_describes():
+    """T314 — 숫자만 갱신하고 그 숫자를 설명하는 요약·발표·일정을 고정하면 한 달 전 문장이 오늘 지수 옆에 남는다."""
+    from pathlib import Path
+
+    from src.config.constants import MACRO_DYNAMIC_FIELDS
+
+    for key in ("summary", "recentIssues", "recentIssueWindow", "nextEvents", "preferredSectors", "markets"):
+        assert key in MACRO_DYNAMIC_FIELDS
+    assert "briefings" not in MACRO_DYNAMIC_FIELDS  # 손으로 고른 공식 전망 파일만 유지한다
+    collector = (Path(__file__).resolve().parents[1] / "src/collectors/us_macro_daily.py").read_text(encoding="utf-8")
+    assert 'context.pop("commentaryCheckedAt", None)' in collector
+    assert "--morning" in collector
+
+
+def test_morning_workflow_runs_after_us_close_and_pushes_to_its_own_branch():
+    from pathlib import Path
+
+    import yaml
+
+    spec = yaml.safe_load((Path(__file__).resolve().parents[1] / ".github/workflows/macro_daily.yml").read_text(encoding="utf-8"))
+    on = spec.get(True) or spec.get("on")
+    # UTC 22시대 = KST 07시대(미국 정규장 마감 05~06시 KST 이후)
+    assert [item["cron"].split()[1] for item in on["schedule"]] == ["22", "22", "23"]
+    job = spec["jobs"]["refresh"]
+    assert "if" not in job
+    script = "\n".join(step.get("run", "") for step in job["steps"])
+    assert "us_macro_daily --morning --write" in script
+    assert 'git push origin "HEAD:${GITHUB_REF_NAME}"' in script

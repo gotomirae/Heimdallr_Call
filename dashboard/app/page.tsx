@@ -10,7 +10,9 @@ import {
   getAllLatestDiscoveryConsensus,
   getAllQuarterlyDiscoveryConsensus,
   getAllLatestDiscoveryPrices,
+  getDiscoveryAnalysisSignals,
   getFundamentalsForQuarters,
+  getRecentSupplyContracts,
   getLatestDiscoveryScreens,
   getUniverse,
 } from "@/lib/queries";
@@ -19,6 +21,8 @@ import { sectorInfoOf } from "@/lib/sector";
 import { growthCategory } from "@/lib/growthCategory";
 import { getMacroContext } from "@/lib/macroContext";
 import { packDiscoveryRow, type DiscoveryRow } from "@/lib/discoveryRow";
+import { recommend } from "@/lib/recommendation";
+import constants from "@/lib/constants.json";
 import type { FundamentalRow, Grade, ScreenRow } from "@/lib/types";
 
 export const dynamic = "force-dynamic";
@@ -72,19 +76,42 @@ export async function DiscoveryPage({ watchlistOnly = false }: { watchlistOnly?:
     [...new Set(rows.map((s) => qIndex(s.fiscal_year, s.fiscal_quarter)))]
       .map((key) => ({ year: Math.floor(key / 4), quarter: (key % 4) + 1 }))
   );
+  // 추천 정렬(ADR53): 평가 분기의 **다음 분기** 영업이익 컨센서스와 그 전년 동기 실적.
+  const nextQuartersPromise = screensPromise.then(({ rows }) => {
+    const byQuarter = new Map<string, { year: number; quarter: number; codes: string[] }>();
+    for (const row of rows) {
+      const next = qIndex(row.fiscal_year, row.fiscal_quarter) + 1;
+      const year = Math.floor(next / 4);
+      const quarter = (next % 4) + 1;
+      const entry = byQuarter.get(`${year}|${quarter}`) ?? { year, quarter, codes: [] };
+      entry.codes.push(row.code);
+      byQuarter.set(`${year}|${quarter}`, entry);
+    }
+    return [...byQuarter.values()];
+  });
+  const todayKst = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul" }).format(new Date());
+  const contractSince = new Date(Date.now() - constants.recommendation.contract_lookback_days * 86_400_000);
+  const recInputsPromise = Promise.all([
+    withReadFallback("다음 분기 컨센서스", nextQuartersPromise.then(getAllQuarterlyDiscoveryConsensus), new Map()),
+    withReadFallback("다음 분기 전년 실적", nextQuartersPromise.then((list) =>
+      getFundamentalsForQuarters(list.map(({ year, quarter }) => ({ year: year - 1, quarter })))), []),
+    withReadFallback("LLM 분석 트리거", getDiscoveryAnalysisSignals(), new Map()),
+    withReadFallback("공급계약 공시", getRecentSupplyContracts(
+      new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Seoul" }).format(contractSince)), new Map()),
+  ]);
   const [screenResult, universe, priceLoad, outcomeLoad, macroContext, consensusLoad, quarterlyConsensusLoad, fundLoad] =
     await Promise.all([
       screensPromise,
       getUniverse(),
-      withReadFallback("시세", screensPromise.then(({ rows }) =>
-        getAllLatestDiscoveryPrices(rows.map((row) => row.code))
+      withReadFallback("시세", getAllLatestDiscoveryPrices(
+        screensPromise.then(({ rows }) => rows.map((row) => row.code))
       ), { prices: new Map(), dropped: [] }),
       withReadFallback("발표 후 수익률", getDiscoveryOutcomes(), { rows: [], dropped: [] }),
       getMacroContext(),
       withReadFallback("컨센서스", screensPromise.then(({ rows }) =>
         getAllLatestDiscoveryConsensus(rows.map((row) => row.code))), new Map()),
       withReadFallback("분기 컨센서스", screensPromise.then(({ rows }) => {
-        // 분기마다 그 분기를 평가 분기로 쓰는 종목만 넘긴다 — 창 밖 이력은 그 종목만 찾는다(T311).
+        // 분기마다 그 분기를 평가 분기로 쓰는 종목만 넘긴다 — 창 밖 이력은 그 종목만 찾는다(T313).
         const byQuarter = new Map<string, { year: number; quarter: number; codes: string[] }>();
         for (const row of rows) {
           const key = `${row.fiscal_year}|${row.fiscal_quarter}`;
@@ -96,7 +123,8 @@ export async function DiscoveryPage({ watchlistOnly = false }: { watchlistOnly?:
       }), new Map()),
       withReadFallback("분기 실적", quartersPromise.then(getFundamentalsForQuarters), []),
     ]);
-  const { rows: screens, dropped } = screenResult;
+  const [nextConsensusLoad, nextYearAgoLoad, analysisLoad, contractLoad] = await recInputsPromise;
+  const { rows: screens, dropped, previousGate } = screenResult;
   const priceResult = priceLoad.value;
   const priceDates = [...priceResult.prices.values()].map(row => row.snap_date).filter(Boolean).sort();
   const latestPriceDate = priceDates.at(-1) ?? null;
@@ -104,7 +132,8 @@ export async function DiscoveryPage({ watchlistOnly = false }: { watchlistOnly?:
   const outcomeResult = outcomeLoad.value;
   const annualConsensus = consensusLoad.value;
   const quarterlyConsensus = quarterlyConsensusLoad.value;
-  const connectionWarnings = [priceLoad.warning, outcomeLoad.warning, consensusLoad.warning, quarterlyConsensusLoad.warning, fundLoad.warning]
+  const connectionWarnings = [priceLoad.warning, outcomeLoad.warning, consensusLoad.warning, quarterlyConsensusLoad.warning, fundLoad.warning,
+    nextConsensusLoad.warning, nextYearAgoLoad.warning, analysisLoad.warning, contractLoad.warning]
     .filter((warning): warning is string => warning != null);
 
   // ── 성장률 열의 재료 ────────────────────────────────────────────
@@ -115,6 +144,11 @@ export async function DiscoveryPage({ watchlistOnly = false }: { watchlistOnly?:
   const funds = fundLoad.value;
   const fundByKey = new Map<string, FundamentalRow>(
     funds.map((f) => [`${f.code}|${f.fiscal_year}|${f.fiscal_quarter}`, f])
+  );
+
+  // 다음 분기의 전년 동기 실적. 키를 만드는 방식은 fundByKey와 같다.
+  const nextYearAgoByKey = new Map<string, FundamentalRow>(
+    nextYearAgoLoad.value.map((f) => [`${f.code}|${f.fiscal_year}|${f.fiscal_quarter}`, f])
   );
 
   // 발표일 기준 추적은 종목별 **최신 분기 1건**만 — 빈티지가 섞이면 안 된다(T40).
@@ -134,6 +168,29 @@ export async function DiscoveryPage({ watchlistOnly = false }: { watchlistOnly?:
     const opConsensusGap = f?.op != null && quarterConsensus?.op_est != null
       ? f.op - quarterConsensus.op_est
       : null;
+    const next = qIndex(s.fiscal_year, s.fiscal_quarter) + 1;
+    const nextYear = Math.floor(next / 4);
+    const nextQuarter = (next % 4) + 1;
+    const price = priceResult.prices.get(s.code);
+    const analysis = analysisLoad.value.get(s.code);
+    const rec = recommend({
+      quarterIndex: qIndex(s.fiscal_year, s.fiscal_quarter),
+      prevGatePassed: previousGate.get(s.code) ?? null,
+      opYoy: f?.op_yoy ?? null,
+      nextOpEstimate: nextConsensusLoad.value.get(`${s.code}|${nextYear}|${nextQuarter}`)?.op_est ?? null,
+      nextOpYearAgo: nextYearAgoByKey.get(`${s.code}|${nextYear - 1}|${nextQuarter}`)?.op ?? null,
+      revisionPct: price?.earnings_revision_pct ?? null,
+      analysis: analysis ? {
+        quarterIndex: qIndex(analysis.fiscal_year, analysis.fiscal_quarter),
+        genuine: analysis.genuine,
+        triggers: analysis.triggers,
+      } : null,
+      contract: contractLoad.value.get(s.code) ?? null,
+      pri: s.pri,
+      ret3m: price?.ret_3m ?? null,
+      ret5d: price?.ret_5d ?? null,
+      today: todayKst,
+    });
     const excess: DiscoveryRow["excess"] = {};
     for (const d of HORIZONS) {
       excess[d] = o ? ((o[scoreField(d)] as number | null) ?? null) : null;
@@ -174,6 +231,9 @@ export async function DiscoveryPage({ watchlistOnly = false }: { watchlistOnly?:
       forwardRoe: annualConsensus.get(s.code)?.roe_next_est ?? null,
       ret5d: priceResult.prices.get(s.code)?.ret_5d ?? null,
       excess,
+      recScore: rec.score,
+      recAxes: rec.axes,
+      recReasons: rec.reasons,
     };
   });
 

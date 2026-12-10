@@ -346,7 +346,19 @@ ANALYSIS_HISTORY_MAX_ITEMS = 100
 KOREA_EXTRA_HOLIDAYS = tuple(filter(None, (optional_env("KOREA_EXTRA_HOLIDAYS", "") or "").split(",")))
 # 집중기간부터 확정 보고서 기간까지. 법정 마감일을 판단하는 상수가 아니다.
 EARNINGS_SEASON_WINDOWS = ((1, 15, 3, 31), (4, 15, 5, 31), (7, 15, 8, 31), (10, 15, 11, 30))
-MACRO_DYNAMIC_FIELDS = ("source", "checkedAt", "marketDate", "koreaMarketDate", "items", "markets", "fearGreed", "flags", "sortMode", "koreaMode")
+# 매크로 스냅샷에서 매 실행 새로 쓰는 칸. 2026-12-10 사용자 지시로 규칙 기반 요약·최근 7일 공식 발표·
+# 3개월 일정·선호 섹터까지 넓혔다(ADR53). 전부 Python 규칙 출력이라 모델 호출은 여전히 0이다.
+# ★ 숫자(markets)만 갱신하고 그 숫자를 설명하는 요약 줄을 고정하면 화면이 "10-30 미국 마감 −1.82%"
+#   같은 한 달 전 문장을 오늘 지수 옆에 보여 준다(T314). 빠진 칸은 `briefings`(손으로 고른 공식 전망 파일)뿐이다.
+MACRO_DYNAMIC_FIELDS = (
+    "source", "checkedAt", "marketDate", "koreaMarketDate", "items", "markets", "fearGreed", "flags",
+    "sortMode", "koreaMode", "summary", "recentIssues", "recentIssueFailures", "recentIssueWindow",
+    "nextEvents", "preferredSectors", "globalSectorTilts", "preferredBoards",
+)
+# 매크로 갱신 시각(KST). 07시 = 미국 정규장 마감(05~06시 KST) 직후, 16시 = 한국 마감 후(INDICATORS_HOUR_KST).
+# 화면은 이 시각에서 유예(`MACRO_REFRESH_GRACE_HOURS`)가 지나도 갱신이 없으면 지연 경고를 띄운다.
+MACRO_MORNING_HOUR_KST = 7
+MACRO_REFRESH_GRACE_HOURS = 1
 INDICATOR_DETAIL_HISTORY_YEARS = 3
 INDICATOR_DETAIL_CONCURRENCY = 2
 OPENAI_ANALYSIS_MODEL = optional_env("OPENAI_ANALYSIS_MODEL")
@@ -546,17 +558,47 @@ DASHBOARD_REFRESH_SECONDS = 60
 # 서버 렌더 DB 읽기 재시도 대기(ms). 4xx·스키마 오류는 대상이 아니며, 연결·pool·timeout만 쓴다.
 DASHBOARD_DB_RETRY_DELAYS_MS = (150, 600, 1500)
 DASHBOARD_PRICE_FALLBACK_QUERY_CODES = 100
-# 대시보드 전수 페이징의 동시 요청 수(T311). 순차 페이징은 페이지 수만큼 왕복이 줄을 선다.
+# 대시보드 전수 페이징의 동시 요청 수(T313). 순차 페이징은 페이지 수만큼 왕복이 줄을 선다.
 DASHBOARD_PARALLEL_PAGES = 6
 # 발굴 목록 연간 컨센서스: 최신 스냅샷부터 이 시간 안의 회차만 전수로 읽고, 그 밖의 종목만
-# 종목 지정으로 과거 이력을 읽는다(T311). 하루 두 번 수집한 날도 한 회차로 묶이도록 36시간.
+# 종목 지정으로 과거 이력을 읽는다(T313). 하루 두 번 수집한 날도 한 회차로 묶이도록 36시간.
 DASHBOARD_CONSENSUS_WINDOW_HOURS = 36
+# 발굴 목록 최신 시세일 탐색 창(일). 연휴가 길어도 이 안에 거래일이 있다 — 비면 전체 이력에서 찾는다(T313).
+DASHBOARD_PRICE_NEWEST_LOOKBACK_DAYS = 14
 # 발굴 표는 전수 데이터를 보존하되 초기 DOM을 작게 그리고 같은 수만큼 점진 확장한다.
 DISCOVERY_INITIAL_ROWS = 120
 DISCOVERY_ROW_STEP = 120
 # 발굴 목록의 자동 섹터 우선순위는 표본이 너무 작은 섹터를 제외한다.
 # 1~2종목만 있는 섹터의 100%를 전체 산업의 강세로 읽으면 조용히 과대평가된다.
 DISCOVERY_SECTOR_MIN_CANDIDATES = 3
+
+# ═══ 발굴 목록 '추천 정렬' (2026-12-10 사용자 지시 · ADR53) ═══
+# 규칙 기반 정렬 키다. **투자 매력도(score)·PRI 값은 바꾸지 않는다**(ADR 5) — 화면은 세 축을
+# 따로 보여 주고, 이 점수는 정렬 순서를 정하는 데만 쓴다. 매수 권유가 아니라 시스템 규칙이다.
+#   축 점수 = 측정된 하위 신호의 가중 평균(0~1). 결측 신호는 분모에서 뺀다(ADR 2 — 컨센서스가
+#   없는 종목을 0점으로 만들면 커버리지 공백 구간이 통째로 밀려난다).
+#   추천 점수 = 측정된 축의 가중 평균 × 100. 실적 지속·초기 구간 둘 다 미측정이면 None(맨 뒤).
+#   ★ 트리거 축은 '근거 없음 = 0'으로 측정한다. 사용자는 "트리거가 있는 종목"을 위로 원했다 —
+#     근거를 못 찾은 종목을 분모에서 빼면 근거가 확인된 종목보다 위에 설 수 있다.
+REC_AXIS_WEIGHTS = {"continuation": 40, "trigger": 30, "early": 30}
+# 실적 가속 지속: 직전 분기도 게이트 통과 · 다음 분기 영업이익 컨센서스 YoY · 연간 컨센 상향 ·
+# 평가 분기 LLM 분석의 '진짜 가속' 판정.
+REC_CONTINUATION_WEIGHTS = {"prev_gate": 1, "next_quarter_consensus": 1, "revision": 1, "llm_genuine": 1}
+# 다음 분기 컨센 YoY가 이번 분기 YoY 이상이면 1(가속 지속), 플러스지만 낮으면 이 값(성장 지속·둔화).
+REC_NEXT_QUARTER_SLOWING_POINTS = 0.5
+# 3개월 트리거: LLM `triggers.within_3m` 중 예정 시기가 이번 달~N개월 안이고 실적 발표가 아닌 사건.
+# 실적 발표는 모든 종목에 있어 트리거가 아니다(T93).
+REC_TRIGGER_HORIZON_MONTHS = 3
+REC_TRIGGER_IMPACT_POINTS = {"high": 1.0, "medium": 0.6, "low": 0.3}
+REC_TRIGGER_EXCLUDED_KINDS = ("실적", "실적확인")
+# 공시 근거: 최근 N일 단일판매·공급계약 중 매출액 대비 비율(%) 단계별 점수. 높은 단계부터 본다.
+REC_CONTRACT_LOOKBACK_DAYS = 30
+REC_CONTRACT_TIERS = ((10.0, 1.0), (5.0, 0.5))
+# 초기 상승 구간: PRI(PRI_LOW 미만 1 · PRI_HIGH 미만 0.5) · 3개월 수익률 밴드 · 5일 과열 여부.
+REC_EARLY_WEIGHTS = {"pri": 2, "ret_3m": 1, "ret_5d": 1}
+REC_PRI_MID_POINTS = 0.5
+REC_RET3M_BAND_PCT = (-15.0, 30.0)
+REC_RET5D_MAX_PCT = 15.0
 DISCOVERY_SECTOR_TOP_N = 3
 SEASON_MODE = optional_env("SEASON_MODE", "off")  # 'on'이면 공시 폴링 15분 주기
 KST = "Asia/Seoul"
