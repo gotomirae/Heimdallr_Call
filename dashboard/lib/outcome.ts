@@ -88,7 +88,9 @@ export async function getOutcomes(): Promise<{
     rows.length >= 1000
       ? await selectAll<OutcomeRow>(
           "outcome_tracking",
-          COLUMNS.filter((c) => !dropped.includes(c)).join(",")
+          COLUMNS.filter((c) => !dropped.includes(c)).join(","),
+          undefined,
+          { order: ["code", "fiscal_year", "fiscal_quarter"] }
         )
       : rows;
   return { rows: all, dropped };
@@ -106,7 +108,7 @@ export async function getDiscoveryOutcomes(): Promise<{
   );
   const columns = DISCOVERY_COLUMNS.filter((column) => !dropped.includes(column)).join(",");
   const all = rows.length >= 1000
-    ? await selectAll<OutcomeRow>("outcome_tracking", columns)
+    ? await selectAll<OutcomeRow>("outcome_tracking", columns, undefined, { order: ["code", "fiscal_year", "fiscal_quarter"] })
     : rows;
   return { rows: all, dropped };
 }

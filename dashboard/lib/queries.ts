@@ -1,5 +1,5 @@
 // PRD Ref: §9 · traps.md T7(페이징), T40(빈티지), T26(조용한 감점)
-import { selectAll, selectWithOptionalColumns, supabase } from "./supabase";
+import { readWithTransientRetry, selectAll, selectWithOptionalColumns, supabase } from "./supabase";
 import { qIndex } from "./format";
 import type {
   ConsensusRow,
@@ -133,7 +133,9 @@ export async function getUniverse(): Promise<Map<string, UniverseRow>> {
     rows.length >= 1000
       ? await selectAll<UniverseRow>(
           "krx_universe",
-          UNIVERSE_COLUMNS.filter((c) => !dropped.includes(c)).join(",")
+          UNIVERSE_COLUMNS.filter((c) => !dropped.includes(c)).join(","),
+          undefined,
+          { order: ["code"] }
         )
       : rows;
   return new Map(all.map((r) => [r.code, r]));
@@ -172,7 +174,7 @@ export async function getLatestScreens(
   // range(0,4999)로도 PostgREST는 1,000행씩만 줄 수 있으므로 페이징으로 보강한다.
   const all =
     rows.length >= 1000
-      ? await selectAll<ScreenRow>("screen_results", SCREEN_COLUMNS.filter((c) => !dropped.includes(c)).join(","))
+      ? await selectAll<ScreenRow>("screen_results", SCREEN_COLUMNS.filter((c) => !dropped.includes(c)).join(","), undefined, { order: ["code", "fiscal_year", "fiscal_quarter"] })
       : rows;
   const latest = Array.from(foldLatest(all).values());
   return {
@@ -198,7 +200,9 @@ export async function getAllScreens(): Promise<{ rows: ScreenRow[]; dropped: str
     rows.length >= 1000
       ? await selectAll<ScreenRow>(
           "screen_results",
-          SCREEN_COLUMNS.filter((c) => !dropped.includes(c)).join(",")
+          SCREEN_COLUMNS.filter((c) => !dropped.includes(c)).join(","),
+          undefined,
+          { order: ["code", "fiscal_year", "fiscal_quarter"] }
         )
       : rows;
   return { rows: all, dropped };
@@ -216,7 +220,7 @@ export async function getLatestDiscoveryScreens(): Promise<{
   );
   const columns = DISCOVERY_SCREEN_COLUMNS.filter((column) => !dropped.includes(column)).join(",");
   const all = rows.length >= 1000
-    ? await selectAll<ScreenRow>("screen_results", columns)
+    ? await selectAll<ScreenRow>("screen_results", columns, undefined, { order: ["code", "fiscal_year", "fiscal_quarter"] })
     : rows;
   return { rows: Array.from(foldLatest(all).values()), dropped };
 }
@@ -244,7 +248,8 @@ export async function getScreensForQuarter(
       ? await selectAll<ScreenRow>(
           "screen_results",
           SCREEN_COLUMNS.filter((column) => !dropped.includes(column)).join(","),
-          (q) => q.eq("fiscal_year", year).eq("fiscal_quarter", quarter)
+          (q) => q.eq("fiscal_year", year).eq("fiscal_quarter", quarter),
+          { order: ["code"] }
         )
       : rows;
   return { rows: all, dropped };
@@ -294,7 +299,9 @@ export async function getAllLatestPrices(): Promise<{
     rows.length >= 1000
       ? await selectAll<PriceRow>(
           "price_snapshots",
-          PRICE_COLUMNS.filter((c) => !dropped.includes(c)).join(",")
+          PRICE_COLUMNS.filter((c) => !dropped.includes(c)).join(","),
+          undefined,
+          { order: ["code", "snap_date"] }
         )
       : rows;
   const latest = new Map<string, PriceRow>();
@@ -369,7 +376,7 @@ export async function getAllLatestDiscoveryPrices(codes: string[]): Promise<{
 
   const columns = DISCOVERY_PRICE_COLUMNS.filter((column) => !dropped.includes(column)).join(",");
   const newestRows = await selectAll<PriceRow>(
-    "price_snapshots", columns, (q) => q.eq("snap_date", newestDay).order("code"),
+    "price_snapshots", columns, (q) => q.eq("snap_date", newestDay), { order: ["code"] },
   );
   const requested = new Set(codes);
   for (const row of newestRows) if (requested.has(row.code)) latest.set(row.code, row);
@@ -479,42 +486,80 @@ export async function getAllLatestAnnualConsensus(): Promise<Map<string, Consens
   return latest;
 }
 
-/** 발굴 목록 전용 연간 컨센서스 최소 열. */
-export async function getAllLatestDiscoveryConsensus(): Promise<Map<string, ConsensusRow>> {
-  const rows = await selectAll<ConsensusRow>(
-    "consensus_snapshots",
-    DISCOVERY_CONSENSUS_COLUMNS.join(","),
-    (q) => q.eq("fiscal_quarter", 0).eq("source", "naver")
-      .eq("fiscal_year", Number(new Intl.DateTimeFormat("en", { timeZone: "Asia/Seoul", year: "numeric" }).format(new Date())))
+/**
+ * 컨센서스 이력에서 **종목별 최신 스냅샷 1행**을 고른다 (T311).
+ *
+ * ★ `consensus_snapshots`는 **매일 종목 수만큼 쌓이는 이력**이다(2026 연간분 3만 행,
+ *   2026.3Q분 1.9만 행, 하루 약 1,000행씩 증가). 종목별 최신 1행을 고르려고 이력 전체를
+ *   읽으면 화면이 날마다 한 페이지씩 느려진다. 최신 수집 회차 창
+ *   (`dashboard_consensus_window_hours`)만 전수로 읽고, 그 창에 없는 종목만 종목 지정으로
+ *   과거 이력을 읽는다. 창 안의 행은 창 밖의 어떤 행보다 최신이므로 **결과는 전수 조회와 같다.**
+ * ★ `codes`는 화면이 실제로 보여 줄 종목 전부여야 한다. 빠진 종목은 창 밖의 옛 컨센서스를
+ *   찾지 않는다 — 그 종목은 화면에서 '컨센 없음'으로 조용히 보인다.
+ */
+async function latestConsensusByCode<T extends { code: string; snapshot_at?: string | null }>(
+  columns: string,
+  filter: (q: any) => any,
+  codes: string[],
+): Promise<Map<string, T>> {
+  const latest = new Map<string, T>();
+  const keepNewest = (rows: T[]) => {
+    for (const row of rows) {
+      const previous = latest.get(row.code);
+      if (!previous || String(row.snapshot_at ?? "") > String(previous.snapshot_at ?? "")) latest.set(row.code, row);
+    }
+  };
+  const { data, error } = await readWithTransientRetry(
+    () => filter(supabase.from("consensus_snapshots").select("snapshot_at"))
+      .order("snapshot_at", { ascending: false }).limit(1),
+    "consensus_snapshots newest",
   );
-  const latest = new Map<string, ConsensusRow>();
-  for (const row of rows) {
-    const previous = latest.get(row.code);
-    const newer = !previous || row.fiscal_year > previous.fiscal_year ||
-      (row.fiscal_year === previous.fiscal_year && String(row.snapshot_at ?? "") > String(previous.snapshot_at ?? ""));
-    if (newer) latest.set(row.code, row);
-  }
+  if (error) throw error;
+  const newest = (data as { snapshot_at: string }[] | null)?.[0]?.snapshot_at;
+  if (!newest) return latest;
+  const windowStart = new Date(
+    new Date(newest).getTime() - constants.dashboard_consensus_window_hours * 3_600_000
+  ).toISOString();
+  const order = { order: ["code", "snapshot_at"] };
+  keepNewest(await selectAll<T>(
+    "consensus_snapshots", columns, (q) => filter(q).gte("snapshot_at", windowStart), order,
+  ));
+  const missing = [...new Set(codes)].filter((code) => !latest.has(code));
+  const batchSize = constants.dashboard_price_fallback_query_codes;
+  const batches: string[][] = [];
+  for (let start = 0; start < missing.length; start += batchSize) batches.push(missing.slice(start, start + batchSize));
+  const history = await Promise.all(batches.map((batch) => selectAll<T>(
+    "consensus_snapshots", columns, (q) => filter(q).in("code", batch).lt("snapshot_at", windowStart), order,
+  )));
+  keepNewest(history.flat());
   return latest;
+}
+
+/** 발굴 목록 전용 연간 컨센서스 최소 열 — 종목별 최신 스냅샷. */
+export async function getAllLatestDiscoveryConsensus(codes: string[]): Promise<Map<string, ConsensusRow>> {
+  const year = Number(new Intl.DateTimeFormat("en", { timeZone: "Asia/Seoul", year: "numeric" }).format(new Date()));
+  return latestConsensusByCode<ConsensusRow>(
+    DISCOVERY_CONSENSUS_COLUMNS.join(","),
+    (q) => q.eq("fiscal_quarter", 0).eq("source", "naver").eq("fiscal_year", year),
+    codes,
+  );
 }
 
 /** 발굴 목록의 평가 분기별 영업이익 컨센서스. 같은 분기는 가장 최근 스냅샷만 남긴다. */
 type DiscoveryQuarterlyConsensus = Pick<ConsensusRow, "code" | "fiscal_year" | "fiscal_quarter" | "op_est" | "snapshot_at">;
 
 export async function getAllQuarterlyDiscoveryConsensus(
-  quarters: { year: number; quarter: number }[],
+  quarters: { year: number; quarter: number; codes: string[] }[],
 ): Promise<Map<string, DiscoveryQuarterlyConsensus>> {
-  const batches = await Promise.all(quarters.map(({ year, quarter }) => selectAll<DiscoveryQuarterlyConsensus>(
-    "consensus_snapshots", "code,fiscal_year,fiscal_quarter,op_est,snapshot_at",
-    (q) => q.eq("fiscal_year", year).eq("fiscal_quarter", quarter).eq("source", "naver")
-      .order("code").order("snapshot_at"),
-  )));
+  const batches = await Promise.all(quarters.map(({ year, quarter, codes }) =>
+    latestConsensusByCode<DiscoveryQuarterlyConsensus>(
+      "code,fiscal_year,fiscal_quarter,op_est,snapshot_at",
+      (q) => q.eq("fiscal_year", year).eq("fiscal_quarter", quarter).eq("source", "naver"),
+      codes,
+    )));
   const latest = new Map<string, DiscoveryQuarterlyConsensus>();
-  for (const row of batches.flat()) {
-    const key = `${row.code}|${row.fiscal_year}|${row.fiscal_quarter}`;
-    const previous = latest.get(key);
-    if (!previous || String(row.snapshot_at ?? "") > String(previous.snapshot_at ?? "")) {
-      latest.set(key, row);
-    }
+  for (const byCode of batches) for (const row of byCode.values()) {
+    latest.set(`${row.code}|${row.fiscal_year}|${row.fiscal_quarter}`, row);
   }
   return latest;
 }
@@ -522,24 +567,14 @@ export async function getAllQuarterlyDiscoveryConsensus(
 /** 결과 탭용 특정 분기 네이버 컨센서스. 이력은 종목별 최신 스냅샷 한 건만 남긴다. */
 export async function getAllConsensusForQuarter(
   year: number,
-  quarter: number
+  quarter: number,
+  codes: string[],
 ): Promise<Map<string, ConsensusRow>> {
-  const rows = await selectAll<ConsensusRow>(
-    "consensus_snapshots",
+  return latestConsensusByCode<ConsensusRow>(
     CONSENSUS_COLUMNS.join(","),
-    (q) => q
-      .eq("fiscal_year", year)
-      .eq("fiscal_quarter", quarter)
-      .eq("source", "naver")
+    (q) => q.eq("fiscal_year", year).eq("fiscal_quarter", quarter).eq("source", "naver"),
+    codes,
   );
-  const latest = new Map<string, ConsensusRow>();
-  for (const row of rows) {
-    const previous = latest.get(row.code);
-    if (!previous || String(row.snapshot_at ?? "") > String(previous.snapshot_at ?? "")) {
-      latest.set(row.code, row);
-    }
-  }
-  return latest;
 }
 
 export async function getConsensus(
@@ -660,7 +695,8 @@ export async function getFundamentalsForQuarters(
       return selectAll<FundamentalRow>(
         "quarterly_fundamentals",
         cols.filter((c) => !dropped.includes(c)).join(","),
-        (q) => q.eq("fiscal_year", year).eq("fiscal_quarter", quarter)
+        (q) => q.eq("fiscal_year", year).eq("fiscal_quarter", quarter),
+        { order: ["code", "fs_div"] }
       );
     }
     return rows;

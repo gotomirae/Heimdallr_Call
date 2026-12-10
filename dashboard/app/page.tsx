@@ -81,8 +81,19 @@ export async function DiscoveryPage({ watchlistOnly = false }: { watchlistOnly?:
       ), { prices: new Map(), dropped: [] }),
       withReadFallback("발표 후 수익률", getDiscoveryOutcomes(), { rows: [], dropped: [] }),
       getMacroContext(),
-      withReadFallback("컨센서스", getAllLatestDiscoveryConsensus(), new Map()),
-      withReadFallback("분기 컨센서스", quartersPromise.then(getAllQuarterlyDiscoveryConsensus), new Map()),
+      withReadFallback("컨센서스", screensPromise.then(({ rows }) =>
+        getAllLatestDiscoveryConsensus(rows.map((row) => row.code))), new Map()),
+      withReadFallback("분기 컨센서스", screensPromise.then(({ rows }) => {
+        // 분기마다 그 분기를 평가 분기로 쓰는 종목만 넘긴다 — 창 밖 이력은 그 종목만 찾는다(T311).
+        const byQuarter = new Map<string, { year: number; quarter: number; codes: string[] }>();
+        for (const row of rows) {
+          const key = `${row.fiscal_year}|${row.fiscal_quarter}`;
+          const entry = byQuarter.get(key) ?? { year: row.fiscal_year, quarter: row.fiscal_quarter, codes: [] };
+          entry.codes.push(row.code);
+          byQuarter.set(key, entry);
+        }
+        return getAllQuarterlyDiscoveryConsensus([...byQuarter.values()]);
+      }), new Map()),
       withReadFallback("분기 실적", quartersPromise.then(getFundamentalsForQuarters), []),
     ]);
   const { rows: screens, dropped } = screenResult;

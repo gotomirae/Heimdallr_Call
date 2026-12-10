@@ -47,13 +47,17 @@ export default async function SeasonPage() {
   const [funds, disclosures, universe] = await Promise.all([
     selectAll<FundRow>(
       "quarterly_fundamentals",
-      "code,fiscal_year,fiscal_quarter,revenue,is_estimate"
+      "code,fiscal_year,fiscal_quarter,revenue,is_estimate",
+      undefined,
+      { order: ["code", "fiscal_year", "fiscal_quarter", "fs_div"] }
     ),
     selectAll<DisclosureRow>(
       "earnings_disclosures",
       // ★ report_nm이 있어야 분기를 정확히 뽑는다 — 없으면 공시일 추정으로 떨어져
       //   분기 경계에서 틀린다(7월 초 1Q 정정 공시를 2Q로 읽는다).
-      "code,disclosed_at,doc_type,report_nm"
+      "code,disclosed_at,doc_type,report_nm",
+      undefined,
+      { order: ["rcept_no"] }
     ),
     getUniverse(),
   ]);

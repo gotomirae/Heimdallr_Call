@@ -80,7 +80,7 @@ function wait(ms: number): Promise<void> {
   return new Promise((resolve) => setTimeout(resolve, ms));
 }
 
-async function readWithTransientRetry<T extends ReadResult>(
+export async function readWithTransientRetry<T extends ReadResult>(
   run: () => PromiseLike<T>,
   label: string
 ): Promise<T> {
@@ -168,8 +168,10 @@ export async function selectWithOptionalColumns<T>(
 export async function selectAll<T>(
   table: string,
   columns: string,
-  refine?: (q: any) => any
+  refine?: (q: any) => any,
+  options: { order?: string[] } = {}
 ): Promise<T[]> {
+  if (options.order?.length) return selectAllParallel<T>(table, columns, options.order, refine);
   const out: T[] = [];
   for (let offset = 0; ; offset += PAGE_SIZE) {
     let query: any = supabase.from(table).select(columns);
@@ -184,4 +186,57 @@ export async function selectAll<T>(
     if (chunk.length < PAGE_SIZE) break;
   }
   return out;
+}
+
+/**
+ * 전수 페이징을 **병렬로** 읽는다 (T311).
+ *
+ * ★ 순차 페이징은 페이지 수만큼 DB 왕복이 줄을 선다. 컨센서스 이력처럼 매일 1,000행씩
+ *   늘어나는 테이블은 한 화면이 30번 넘게 왕복했고, 그 수가 **날마다 하나씩 늘었다.**
+ * ★ 병렬 offset 페이징은 **전순서(total order)** 가 있어야 행이 겹치거나 빠지지 않는다.
+ *   그래서 호출자가 유일키 정렬(`order`)을 명시해야만 이 경로를 쓴다 — 정렬이 없으면
+ *   Postgres는 요청마다 다른 순서를 줄 수 있고, 그 실패는 에러 없이 행 몇 개가 사라지는 것이다.
+ * ★ 첫 페이지의 exact count로 나머지를 동시에 요청하고, 그 사이 행이 늘었으면(마지막
+ *   페이지가 꽉 찼으면) 짧은 페이지가 나올 때까지 순차로 이어 읽는다 — 1,000행 절단(T7) 방지.
+ */
+async function selectAllParallel<T>(
+  table: string,
+  columns: string,
+  order: string[],
+  refine?: (q: any) => any
+): Promise<T[]> {
+  const page = (offset: number, count = false) => {
+    let query: any = supabase.from(table).select(columns, count ? { count: "exact" } : undefined);
+    if (refine) query = refine(query);
+    for (const column of order) query = query.order(column, { ascending: true });
+    return readWithTransientRetry(
+      () => query.range(offset, offset + PAGE_SIZE - 1),
+      `${table} range ${offset}-${offset + PAGE_SIZE - 1}`
+    ) as Promise<ReadResult & { count?: number | null }>;
+  };
+  const first = await page(0, true);
+  if (first.error) throw first.error;
+  const pages: T[][] = [(first.data as T[]) ?? []];
+  const total = first.count ?? null;
+  const offsets: number[] = [];
+  if (total != null) {
+    for (let offset = PAGE_SIZE; offset < total; offset += PAGE_SIZE) offsets.push(offset);
+  }
+  const parallel = Math.max(1, constants.dashboard_parallel_pages);
+  for (let start = 0; start < offsets.length; start += parallel) {
+    const results = await Promise.all(offsets.slice(start, start + parallel).map((offset) => page(offset)));
+    for (const result of results) {
+      if (result.error) throw result.error;
+      pages.push((result.data as T[]) ?? []);
+    }
+  }
+  // count를 못 받았거나 읽는 사이 행이 늘었으면 짧은 페이지가 나올 때까지 이어 읽는다.
+  let offset = PAGE_SIZE * pages.length;
+  while (pages[pages.length - 1].length === PAGE_SIZE) {
+    const result = await page(offset);
+    if (result.error) throw result.error;
+    pages.push((result.data as T[]) ?? []);
+    offset += PAGE_SIZE;
+  }
+  return pages.flat();
 }

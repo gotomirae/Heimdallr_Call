@@ -36,6 +36,8 @@
     1500
   ],
   "dashboard_price_fallback_query_codes": 100,
+  "dashboard_parallel_pages": 6,
+  "dashboard_consensus_window_hours": 36,
   "discovery_initial_rows": 120,
   "discovery_row_step": 120,
   "discovery_ranking": {

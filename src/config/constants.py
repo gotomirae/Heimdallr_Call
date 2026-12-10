@@ -546,6 +546,11 @@ DASHBOARD_REFRESH_SECONDS = 60
 # 서버 렌더 DB 읽기 재시도 대기(ms). 4xx·스키마 오류는 대상이 아니며, 연결·pool·timeout만 쓴다.
 DASHBOARD_DB_RETRY_DELAYS_MS = (150, 600, 1500)
 DASHBOARD_PRICE_FALLBACK_QUERY_CODES = 100
+# 대시보드 전수 페이징의 동시 요청 수(T311). 순차 페이징은 페이지 수만큼 왕복이 줄을 선다.
+DASHBOARD_PARALLEL_PAGES = 6
+# 발굴 목록 연간 컨센서스: 최신 스냅샷부터 이 시간 안의 회차만 전수로 읽고, 그 밖의 종목만
+# 종목 지정으로 과거 이력을 읽는다(T311). 하루 두 번 수집한 날도 한 회차로 묶이도록 36시간.
+DASHBOARD_CONSENSUS_WINDOW_HOURS = 36
 # 발굴 표는 전수 데이터를 보존하되 초기 DOM을 작게 그리고 같은 수만큼 점진 확장한다.
 DISCOVERY_INITIAL_ROWS = 120
 DISCOVERY_ROW_STEP = 120
