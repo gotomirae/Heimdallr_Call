@@ -172,9 +172,12 @@ def recent_flash_periods(days: int) -> set[tuple[str, int, int]]:
     cutoff = (datetime.now(KST) - timedelta(days=days)).replace(hour=0, minute=0, second=0, microsecond=0)
     db = get_client()
     periods = set()
-    for table, filters in (
-        ("earnings_disclosures", {"doc_type": "periodic"}),
-        ("quarterly_fundamentals", {"is_estimate": True}),
+    # SC: 공시일은 오래됐어도 **이제야 알게 된** 정기보고서는 대상이다(T310 — 재편입·신규 편입
+    #   종목의 보고서는 뒤늦게 채워진다). 기존 행의 detected_at은 다시 찍히지 않는다.
+    for table, filters, since in (
+        ("earnings_disclosures", {"doc_type": "periodic"}, "disclosed_at"),
+        ("earnings_disclosures", {"doc_type": "periodic"}, "detected_at"),
+        ("quarterly_fundamentals", {"is_estimate": True}, "disclosed_at"),
     ):
         columns = "code,fiscal_year,fiscal_quarter"
         order_columns = ("fiscal_year", "fiscal_quarter", "fs_div")
@@ -183,7 +186,7 @@ def recent_flash_periods(days: int) -> set[tuple[str, int, int]]:
             order_columns = ("rcept_no",)
         offset = 0
         while True:
-            query = db.table(table).select(columns).gte("disclosed_at", cutoff.isoformat())
+            query = db.table(table).select(columns).gte(since, cutoff.isoformat())
             for column, value in filters.items():
                 query = query.eq(column, value)
             query = query.order("disclosed_at").order("code")

@@ -231,3 +231,43 @@ def poll(
             time.sleep(REQUEST_INTERVAL_SEC)
 
     return out
+
+
+def company_periodic_reports(corp_code: str, code: str, begin: str, end: str) -> list[Disclosure]:
+    """한 회사의 정기보고서 접수 목록. 시장 전체 폴링이 버린 공시를 되찾는 데 쓴다(T310).
+
+    시장 전체 조회는 그 시점의 유니버스·제외 여부로 걸러 저장한다 — 나중에 편입된 종목의
+    과거 보고서는 다시 오지 않는다. 회사 지정 조회는 기간 제한(3개월)이 없다.
+    """
+    out: list[Disclosure] = []
+    page = 1
+    while page <= 10:
+        body = http_get(
+            LIST_URL,
+            params={
+                "crtfc_key": require_env("OPENDART_API_KEY"), "corp_code": corp_code,
+                "bgn_de": begin, "end_de": end, "pblntf_ty": "A",
+                "page_no": page, "page_count": 100,
+            },
+            timeout=90.0,
+        ).json()
+        status = body.get("status")
+        if status == "013":
+            break
+        if status != "000":
+            raise RuntimeError(f"OpenDART 회사 공시 목록 오류: corp={corp_code} status={status!r}")
+        for row in body.get("list") or []:
+            doc_type, _ = classify(row["report_nm"])
+            if doc_type != DOC_PERIODIC:
+                continue
+            out.append(Disclosure(
+                rcept_no=row["rcept_no"], code=code, corp_code=corp_code,
+                corp_name=row["corp_name"].strip(), report_nm=row["report_nm"].strip(),
+                doc_type=doc_type, disclosed_at=row["rcept_dt"],
+                is_correction=is_correction(row["report_nm"]),
+            ))
+        if page >= int(body.get("total_page", 1)):
+            break
+        page += 1
+        time.sleep(REQUEST_INTERVAL_SEC)
+    return out

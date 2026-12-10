@@ -26,6 +26,7 @@ from src.collectors.dart_disclosure import (
 from src.collectors.provisional_parser import (
     fetch_document_html,
     parse_provisional,
+    q4_row_from_annual,
     to_db_row,
 )
 from src.db.supabase_client import get_client, select_all
@@ -195,6 +196,19 @@ def ingest_provisionals(begin: str, end: str, limit: int) -> int:
     return _ingest_provisionals(found, limit)
 
 
+def _confirmed_quarters(code: str, year: int | None, fs_div: str | None) -> dict[int, dict]:
+    """한 종목·연도·기준의 확정 분기 행 {분기: 행}."""
+    if year is None or fs_div is None:
+        return {}
+    rows = (
+        get_client().table("quarterly_fundamentals")
+        .select("fiscal_quarter,revenue,op,np")
+        .eq("code", code).eq("fiscal_year", year).eq("fs_div", fs_div).eq("is_estimate", False)
+        .execute().data or []
+    )
+    return {r["fiscal_quarter"]: r for r in rows}
+
+
 def _ingest_provisionals(found: list[Disclosure], limit: int) -> int:
     """잠정실적을 `quarterly_fundamentals`에 `is_estimate=True`로 반영한다.
 
@@ -230,6 +244,14 @@ def _ingest_provisionals(found: list[Disclosure], limit: int) -> int:
             continue
         result = parse_provisional(html, d.rcept_no, disclosed_at=d.disclosed_at)
         row = to_db_row(result, d.code, disclosed_at=d.disclosed_at)
+        if row is None and result.annual_only:
+            # T312: 연간 누적만 낸 4분기 잠정공시 — 확정 1~3분기를 빼서 4분기를 얻는다.
+            row = q4_row_from_annual(
+                result, d.code, _confirmed_quarters(d.code, result.fiscal_year, result.fs_div),
+                disclosed_at=d.disclosed_at,
+            )
+            if row is not None:
+                stats["annual_to_q4"] += 1
         if row is None:
             stats[result.failure or "parse_failed"] += 1
             time.sleep(PARSE_INTERVAL_SEC)

@@ -479,6 +479,59 @@ def test_laggard_rule_stays_quiet_while_a_season_is_still_filling(monkeypatch):
     assert _unreflected(monkeypatch, tables, "2027-03-12T00:00:00") == ([], [])
 
 
+def _basis_row(fs_div, year, quarter, revenue=10, op=1, estimate=False):
+    return {"code": "000001", "fiscal_year": year, "fiscal_quarter": quarter, "fs_div": fs_div,
+            "is_estimate": estimate, "revenue": revenue, "op": op}
+
+
+def test_basis_switch_replaces_whole_history_only_when_yoy_survives():
+    """T311 — 연결을 그만 낸 회사는 이력 전체를 별도로 바꾼다. 한 분기만 섞지 않는다(T2)."""
+    from src.finance.backfill import basis_switch_rows
+
+    old = [_basis_row("CFS", 2025, q) for q in (1, 2, 3, 4)] + [_basis_row("CFS", 2026, q) for q in (1, 2)]
+    new = [_basis_row("OFS", 2025, q) for q in (1, 2, 3, 4)] + [_basis_row("OFS", 2026, q) for q in (1, 2, 3)]
+    assert basis_switch_rows(old, new, (2026, 3)) == new
+    # 지금 기준에 그 분기가 이미 있으면 바꿀 이유가 없다
+    assert basis_switch_rows(old + [_basis_row("CFS", 2026, 3)], new, (2026, 3)) is None
+    # 잠정치만 있는 것은 '있다'가 아니다 — 확정치가 다른 기준으로만 나왔으면 바꾼다
+    assert basis_switch_rows(old + [_basis_row("CFS", 2026, 3, estimate=True)], new, (2026, 3)) == new
+    # 전년 동분기가 없으면 YoY가 안 선다 — 그대로 둔다
+    assert basis_switch_rows(old, [r for r in new if (r["fiscal_year"], r["fiscal_quarter"]) != (2025, 3)], (2026, 3)) is None
+    # 새 기준에도 그 분기가 없거나 영업이익이 결측이면 그대로 둔다
+    assert basis_switch_rows(old, new[:-1], (2026, 3)) is None
+    assert basis_switch_rows(old, new[:-1] + [_basis_row("OFS", 2026, 3, op=None)], (2026, 3)) is None
+    # 새 행에 두 기준이 섞였거나 같은 기준이면 거부한다
+    assert basis_switch_rows(old, new + [_basis_row("CFS", 2024, 4)], (2026, 3)) is None
+    assert basis_switch_rows(old, [dict(r, fs_div="CFS") for r in new], (2026, 3)) is None
+
+
+def test_late_detected_periodic_report_is_a_flash_candidate(monkeypatch):
+    """T310 — 공시일이 창 밖이어도 이제야 감지된 보고서는 즉시 알림 대상이다."""
+    from src.notify import batch
+
+    rows = {
+        ("earnings_disclosures", "disclosed_at"): [],
+        ("earnings_disclosures", "detected_at"): [
+            {"code": "032580", "fiscal_year": 2026, "fiscal_quarter": 3, "report_nm": "[기재정정]분기보고서 (2026.09)"},
+            {"code": "000002", "fiscal_year": 2026, "fiscal_quarter": 3, "report_nm": "[첨부추가]분기보고서 (2026.09)"},
+            {"code": "000003", "fiscal_year": None, "fiscal_quarter": None, "report_nm": "분기보고서 (2026.10)"},
+        ],
+        ("quarterly_fundamentals", "disclosed_at"): [],
+    }
+
+    class Query:
+        def __init__(self, table): self.table, self.since = table, None
+        def select(self, *_): return self
+        def gte(self, column, _): self.since = column; return self
+        def eq(self, *_): return self
+        def order(self, *_): return self
+        def range(self, *_): return self
+        def execute(self): return type("R", (), {"data": rows[(self.table, self.since)]})()
+
+    monkeypatch.setattr(batch, "get_client", lambda: type("C", (), {"table": lambda self, t: Query(t)})())
+    assert batch.recent_flash_periods(7) == {("032580", 2026, 3)}
+
+
 def test_disclosure_poll_fills_unreflected_financials_before_screening():
     from pathlib import Path
 

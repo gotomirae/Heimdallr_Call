@@ -27,6 +27,7 @@ from src.config.constants import (
     DATA_START_QUARTER,
     DATA_START_YEAR,
     UNPERIODED_REPORT_RETRY_HOURS,
+    UNREFLECTED_DISCLOSURE_LOOKBACK_DAYS,
     UNREFLECTED_LAGGARD_MIN_SHARE,
     UNREFLECTED_NEW_ENTRANT_LIMIT,
 )
@@ -339,6 +340,127 @@ def unreflected_code_targets(days: int, *, now: datetime | None = None) -> tuple
     return entrants, sorted(by_code | set(laggards))
 
 
+def _expected_quarter(latest_quarters: list[tuple[int, int]]) -> tuple[int, int] | None:
+    """활성 종목의 `UNREFLECTED_LAGGARD_MIN_SHARE` 이상이 확정치로 도달한 가장 최근 분기."""
+    reached = [q for q in set(latest_quarters)
+               if sum(1 for m in latest_quarters if m >= q)
+               >= len(latest_quarters) * UNREFLECTED_LAGGARD_MIN_SHARE]
+    return max(reached) if reached else None
+
+
+def basis_switch_rows(
+    old_rows: list[dict], new_rows: list[dict], expected: tuple[int, int],
+) -> list[dict] | None:
+    """회사가 저장 기준(연결/별도)의 재무제표를 더 내지 않을 때 **이력 전체**를 다른 기준으로 바꾼다.
+
+    T311: 종속회사가 없어져 연결을 그만 내면(디바이스·경동도시가스 2026.3Q 실측) 기준 고정(T2)
+    때문에 그 종목의 새 분기가 영영 들어오지 않는다. 한 분기만 다른 기준으로 채우면 T2 위반이므로
+    전부 바꾸거나 그대로 둔다. SC: 바꾸는 조건은 셋 다 —
+    ① 지금 기준에는 나와 있어야 할 분기(`expected`)의 확정 행이 없다
+    ② 새 기준에는 그 분기와 **전년 동분기**의 매출·영업이익이 모두 있다(YoY가 선다)
+    ③ 새 기준 행이 한 가지 기준으로만 이뤄져 있다
+    조건이 안 되면 None — 추측해서 섞지 않는다.
+    """
+    def measured(rows: list[dict]) -> set[tuple[int, int]]:
+        return {(r["fiscal_year"], r["fiscal_quarter"]) for r in rows
+                if r.get("is_estimate") is False and r.get("revenue") is not None and r.get("op") is not None}
+
+    if expected in measured(old_rows):
+        return None
+    bases = {r["fs_div"] for r in new_rows}
+    if len(bases) != 1 or bases & {r["fs_div"] for r in old_rows}:
+        return None
+    have = measured(new_rows)
+    year, quarter = expected
+    return new_rows if {expected, (year - 1, quarter)} <= have else None
+
+
+def _switch_abandoned_basis(codes: list[str], years: list[int]) -> list[str]:
+    """보충 후에도 뒤처진 종목 중 `basis_switch_rows` 조건을 채운 종목의 기준을 바꾼다."""
+    active = {
+        row["code"]: row["corp_code"] for row in select_all("krx_universe", "code,corp_code,is_excluded")
+        if row.get("corp_code") and not row.get("is_excluded")
+    }
+    existing: dict[str, list[dict]] = defaultdict(list)
+    latest: dict[str, tuple[int, int]] = {}
+    for row in select_all(
+        "quarterly_fundamentals",
+        "code,fiscal_year,fiscal_quarter,fs_div,is_estimate,revenue,op",
+    ):
+        if row["code"] not in active:
+            continue
+        existing[row["code"]].append(row)
+        if row.get("is_estimate") is False and row.get("revenue") is not None and row.get("op") is not None:
+            key = (row["fiscal_year"], row["fiscal_quarter"])
+            if key > latest.get(row["code"], (0, 0)):
+                latest[row["code"]] = key
+    expected = _expected_quarter(list(latest.values()))
+    if expected is None:
+        return []
+
+    switched: list[str] = []
+    db = get_client()
+    for code in codes:
+        old_rows = existing.get(code) or []
+        bases = {r["fs_div"] for r in old_rows}
+        if code not in active or len(bases) != 1 or latest.get(code, (0, 0)) >= expected:
+            continue
+        old = bases.pop()
+        new = "OFS" if old == "CFS" else "CFS"
+        corp = active[code]
+        stats = FetchStats(fs_div_fixed={corp: new})
+        new_rows: list[dict] = []
+        for year in sorted(years, reverse=True):
+            company = collect_year([corp], year, stats=stats, fs_div_by_corp={corp: new}).get(corp)
+            if company is not None:
+                new_rows.extend(_rows_for_db(company, code, year))
+        accepted = basis_switch_rows(old_rows, new_rows, expected)
+        if accepted is None:
+            continue
+        db.table("quarterly_fundamentals").upsert(
+            accepted, on_conflict="code,fiscal_year,fiscal_quarter,fs_div",
+        ).execute()
+        removed = db.table("quarterly_fundamentals").delete().eq("code", code).eq("fs_div", old).execute()
+        print(f"  ★ 기준 전환 {code}: {old} → {new} · {len(accepted)}행 저장 · "
+              f"{old} {len(removed.data or [])}행 삭제 (T311)")
+        switched.append(code)
+    return switched
+
+
+def _record_missing_disclosures(codes: list[str], today: date) -> int:
+    """보충한 종목의 정기보고서 공시 행을 되찾는다 — 발췌·즉시 알림이 이 행을 읽는다.
+
+    SC: 이미 있는 행은 건드리지 않는다. `detected_at`은 새 행에만 찍혀 '이제야 알게 된
+    보고서'를 가려낸다(즉시 알림이 이 시각을 본다).
+    """
+    from src.collectors.dart_disclosure import company_periodic_reports, period_of
+
+    corp = {row["code"]: row["corp_code"] for row in select_all("krx_universe", "code,corp_code")
+            if row["code"] in set(codes) and row.get("corp_code")}
+    known = {row["rcept_no"] for row in select_all("earnings_disclosures", "rcept_no,code")
+             if row["code"] in corp}
+    begin = (today - timedelta(days=UNREFLECTED_DISCLOSURE_LOOKBACK_DAYS)).strftime("%Y%m%d")
+    payload = []
+    for code, corp_code in corp.items():
+        sleep(REQUEST_INTERVAL_SEC)
+        for found in company_periodic_reports(corp_code, code, begin, today.strftime("%Y%m%d")):
+            if found.rcept_no in known:
+                continue
+            year, quarter = period_of(found.report_nm)
+            day = found.disclosed_at
+            payload.append({
+                "rcept_no": found.rcept_no, "code": code, "corp_code": corp_code,
+                "report_nm": found.report_nm, "doc_type": found.doc_type,
+                "disclosed_at": f"{day[:4]}-{day[4:6]}-{day[6:]}",
+                "fiscal_year": year, "fiscal_quarter": quarter,
+            })
+    if payload:
+        get_client().table("earnings_disclosures").upsert(
+            payload, on_conflict="rcept_no", ignore_duplicates=True,
+        ).execute()
+    return len(payload)
+
+
 def _laggards(active: list[dict], final_keys: set[tuple[str, int, int]],
               last_final: dict[str, str], stale_before: datetime) -> list[str]:
     """대다수가 도달한 최신 확정 분기보다 뒤처졌고 최근 갱신도 없는 종목(시총 순, 상한 적용)."""
@@ -350,11 +472,9 @@ def _laggards(active: list[dict], final_keys: set[tuple[str, int, int]],
     if not measured:
         return []
     # SC: 시즌 초입에는 어느 분기도 기준 비율에 못 미친다 — 그때는 분기 키 경로의 일이다.
-    reached = [q for q in set(measured)
-               if sum(1 for m in measured if m >= q) >= len(measured) * UNREFLECTED_LAGGARD_MIN_SHARE]
-    if not reached:
+    expected = _expected_quarter(measured)
+    if expected is None:
         return []
-    expected = max(reached)
     out = []
     for row in active:
         code = row["code"]
@@ -544,10 +664,16 @@ def refresh_unreflected(days: int, years: list[int], *, save: bool) -> int:
     if unperioded:
         # 결산월이 달라도 한 보고서는 당해·직전 사업연도 안에 있다. 과거 연도는 건드리지 않는다.
         result |= save_all(None, years[-2:], unperioded, periodic_targets=[])
-        if result == 0:
-            from src.finance.detail import run as refresh_detail
+        from src.finance.detail import run as refresh_detail
 
+        switched = _switch_abandoned_basis(unperioded, years) if result == 0 else []
+        if result == 0:
             result = refresh_detail(save=True, codes=set(unperioded), refresh=True)
+        if switched:
+            print(f"기준 전환 {len(switched)}종목 {switched}")
+    if result == 0 and (entrants or unperioded):
+        recorded = _record_missing_disclosures(entrants + unperioded, date.today())
+        print(f"되찾은 정기보고서 공시 행 {recorded}건")
     return result
 
 

@@ -337,6 +337,10 @@ UNREFLECTED_NEW_ENTRANT_LIMIT = 20
 UNPERIODED_REPORT_RETRY_HOURS = 24
 # 활성 종목의 이 비율 이상이 도달한 확정 분기를 '나와 있어야 할 분기'로 본다.
 UNREFLECTED_LAGGARD_MIN_SHARE = 0.9
+# 보충한 종목의 정기보고서 공시 행을 되찾는 범위(직전 분기 보고서까지 덮는다).
+UNREFLECTED_DISCLOSURE_LOOKBACK_DAYS = 120
+# 잠정공시의 당기실적 기간이 이 범위면 연간 누적이다 — 4분기는 확정 1~3분기를 빼서 얻는다.
+PROVISIONAL_ANNUAL_DAYS = (360, 370)
 ANALYSIS_REQUEST_DAILY_LIMIT = 20
 ANALYSIS_HISTORY_MAX_ITEMS = 100
 KOREA_EXTRA_HOLIDAYS = tuple(filter(None, (optional_env("KOREA_EXTRA_HOLIDAYS", "") or "").split(",")))

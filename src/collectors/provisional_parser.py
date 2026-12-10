@@ -24,6 +24,7 @@ from datetime import date
 
 from bs4 import BeautifulSoup
 
+from src.config.constants import PROVISIONAL_ANNUAL_DAYS
 from src.utils.http import http_get
 
 VIEWER_MAIN_URL = "https://dart.fss.or.kr/dsaf001/main.do"
@@ -71,6 +72,8 @@ class ProvisionalResult:
     period_days: int | None = None
     #: 공시일 대비 실적기간이 이상하면 사유가 들어간다(분기를 잘못 읽은 신호).
     period_warning: str | None = None
+    #: 당기실적이 1~12월 연간 누적이다(4분기에 연간만 공시). 값은 연간치 — 그대로 저장하지 않는다.
+    annual_only: bool = False
     ok: bool = False
     failure: str | None = None
 
@@ -253,6 +256,8 @@ def parse_provisional(
     #   월간 매출을 분기 칸에 넣으면 매출이 1/3로 들어가 '가짜 급감'이 된다.
     if result.period_days is not None and not (80 <= result.period_days <= 100):
         result.period_warning = f"not_quarterly({result.period_days}d)"
+        low, high = PROVISIONAL_ANNUAL_DAYS
+        result.annual_only = low <= result.period_days <= high and result.fiscal_quarter == 4
     else:
         result.period_warning = check_period_plausible(
             result.fiscal_year, result.fiscal_quarter, disclosed_at
@@ -310,3 +315,37 @@ def delta_from_confirmed(preliminary: dict, confirmed: dict) -> dict:
             "delta_pct": (float(con) - float(pre)) / abs(float(pre)) * 100,
         }
     return out
+
+
+def q4_row_from_annual(
+    result: ProvisionalResult, code: str, confirmed: dict[int, dict], disclosed_at: str | None = None,
+) -> dict | None:
+    """연간 누적만 낸 잠정공시에서 4분기를 얻는다: `Q4 = 연간 − (확정 Q1+Q2+Q3)`.
+
+    T312: 4분기에는 당기실적을 1~12월로 적는 회사가 있다(효성티앤씨 2026-01-30 실측).
+    분기 칸에 그대로 넣으면 4배가 되므로 버려 왔고, 그 종목은 사업보고서까지 4분기가 비었다.
+    SC: `confirmed`는 같은 종목·연도·**같은 기준**의 확정 1~3분기 행이다. 셋 중 하나라도
+    없거나 그 항목이 결측이면 그 항목은 None — 추측하지 않는다. 매출·영업이익이 둘 다
+    None이면 행을 만들지 않는다.
+    """
+    if not result.annual_only or result.fiscal_year is None or result.fs_div is None:
+        return None
+    if not {1, 2, 3} <= set(confirmed):
+        return None
+    if check_period_plausible(result.fiscal_year, 4, disclosed_at) is not None:
+        return None
+    row = {
+        "code": code, "fiscal_year": result.fiscal_year, "fiscal_quarter": 4,
+        "fs_div": result.fs_div, "source": "dart_provisional", "is_estimate": True,
+    }
+    for name in ("revenue", "op", "np"):
+        annual = getattr(result, name)
+        parts = [confirmed[q].get(name) for q in (1, 2, 3)]
+        row[name] = None if annual is None or any(p is None for p in parts) else annual - sum(parts)
+    if row["revenue"] is None and row["op"] is None:
+        return None
+    if row["revenue"] is not None and row["revenue"] <= 0:
+        return None  # 연간치가 아니었다는 신호 — 틀린 4분기를 만들지 않는다
+    if disclosed_at and len(disclosed_at) == 8:
+        row["disclosed_at"] = f"{disclosed_at[:4]}-{disclosed_at[4:6]}-{disclosed_at[6:]}T00:00:00+09:00"
+    return row
