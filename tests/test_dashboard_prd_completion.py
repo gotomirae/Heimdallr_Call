@@ -343,11 +343,14 @@ def test_discovery_uses_verified_us_global_macro_without_blocking_page_render():
     assert "getMacroContext()" in page
     assert "미국·글로벌 매크로" in DISCOVERY
     assert "실적 갱신 자동 계산 흐름" in DISCOVERY
-    assert "저장된 시장 해설" in DISCOVERY and "앞으로 볼 변수" in DISCOVERY
-    assert "commentaryCheckedAt" in DISCOVERY
+    # ADR53: 요약은 같은 실행의 숫자로 매번 다시 쓴다 — 별도 '해설 기준 시각'이 없다(T314).
+    assert "자동 시장 요약" in DISCOVERY and "앞으로 볼 변수" in DISCOVERY
+    assert "commentaryCheckedAt" not in DISCOVERY and "자료 갱신 {macroContext.checkedAt}" in DISCOVERY
     assert "공식 발표 핵심 요약" in DISCOVERY and "매크로 적합 섹터 TOP" in DISCOVERY
-    assert DISCOVERY.count("추천 정렬") == 1
-    assert DISCOVERY.index("추천 정렬") < DISCOVERY.index('<table className="w-full min-w-[1820px]')
+    # 매크로 순서는 '기본 정렬', 규칙 점수 정렬은 '⭐ 추천 정렬'이다(ADR53). 둘 다 표 위에 있다.
+    table = DISCOVERY.index('<table className="w-full min-w-[1820px]')
+    assert DISCOVERY.index(">기본 정렬</h2>") < table
+    assert DISCOVERY.index("⭐ 추천 정렬") < table
     assert 'text-[#f7c948]' in DISCOVERY and "text-2xl font-black" in DISCOVERY
     assert "macroContext.summary.current" in DISCOVERY
     assert "macroContext.recentIssues" in DISCOVERY

@@ -39,6 +39,12 @@ export interface DiscoveryRow {
   forwardRoe: number | null;
   ret5d: number | null;
   excess: Partial<Record<(typeof HORIZONS)[number], number | null>>;
+  /** 추천 정렬 키(ADR53, 0~100). 투자 매력도·PRI와 별개다. 미측정이면 null. */
+  recScore: number | null;
+  /** 축별 0~1: 실적 가속 지속 · 3개월 트리거 · 초기 상승 구간. */
+  recAxes: [number | null, number | null, number | null];
+  /** 순위 근거 문장. */
+  recReasons: string[];
 }
 
 export type DiscoveryRowWire = [
@@ -50,6 +56,7 @@ export type DiscoveryRowWire = [
   number | null, number | null, number | null, number | null, number | null,
   number | null, number | null, number | null, number | null, number | null,
   number | null, number | null, number | null,
+  number | null, [number | null, number | null, number | null], string[],
 ];
 
 export function packDiscoveryRow(row: DiscoveryRow): DiscoveryRowWire {
@@ -63,6 +70,7 @@ export function packDiscoveryRow(row: DiscoveryRow): DiscoveryRowWire {
     row.excess[-5] ?? null, row.excess[0] ?? null, row.excess[5] ?? null,
     row.excess[20] ?? null, row.excess[40] ?? null, row.excess[60] ?? null,
     row.opConsensusGap,
+    row.recScore, row.recAxes, row.recReasons,
   ];
 }
 
@@ -78,5 +86,8 @@ export function unpackDiscoveryRow(row: DiscoveryRowWire): DiscoveryRow {
     forwardPer: row[27], roe: row[28], forwardRoe: row[29], ret5d: row[30],
     excess: { [-5]: row[31], [0]: row[32], [5]: row[33], [20]: row[34], [40]: row[35], [60]: row[36] },
     opConsensusGap: row[37] ?? null,
+    recScore: row[38] ?? null,
+    recAxes: row[39] ?? [null, null, null],
+    recReasons: row[40] ?? [],
   };
 }

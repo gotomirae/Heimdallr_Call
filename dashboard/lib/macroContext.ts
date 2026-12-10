@@ -1,7 +1,8 @@
-// PRD Ref: §9, §10 — 매일 07:00 KST 갱신하는 미국·글로벌 매크로 스냅샷.
+// PRD Ref: §9, §10 · ADR53 — 매일 07시(미국 마감 후)·평일 16시(한국 마감 후) KST 갱신하는 매크로 스냅샷.
 // 외부 API는 별도 배치가 조회한다. 대시보드 렌더는 네트워크 요청을 하지 않는다(T159).
 import snapshot from "./macro-daily.json";
 import { canonicalSectorName } from "./sector";
+import constants from "./constants.json";
 
 function expectedUsSession(now: Date): string {
   const parts = new Intl.DateTimeFormat("en-US", {
@@ -104,7 +105,10 @@ export async function getMacroContext(): Promise<MacroContext> {
   const part = (type: string) => parts.find((value) => value.type === type)?.value ?? "";
   const today = `${part("year")}-${part("month")}-${part("day")}`;
   // 휴장일에는 전 거래일이 맞을 수 있다. 경고만 표시하고 날짜를 임의로 채우지 않는다.
-  const refreshOverdue = Number(part("hour")) >= 7 && (
+  // 07시 실행이 끝나고 배포되기까지 유예를 둔다. 그 뒤에도 오늘 실행이 없거나 미국 완료 거래일이
+  // 뒤처져 있으면 경고한다(T166: checkedAt만 오늘이어도 미국 장 날짜가 어제 전일일 수 있다).
+  const overdueHour = constants.macro_refresh.morning_hour_kst + constants.macro_refresh.grace_hours;
+  const refreshOverdue = Number(part("hour")) >= overdueHour && (
     context.checkedAt.slice(0, 10) < today || context.marketDate < expectedUsSession(now)
   );
   const briefings = context.briefings ?? [];

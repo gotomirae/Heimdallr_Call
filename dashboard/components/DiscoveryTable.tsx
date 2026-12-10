@@ -39,6 +39,7 @@ import {
 
 /** 정렬 상태를 글로 알릴 때 쓰는 이름. 머리글 라벨과 **같은 말**이어야 한다. */
 const SORT_LABEL: Partial<Record<SortKey, string>> = {
+  rec: "추천 점수",
   score: "투자 매력도",
   revenueYoy: "매출 YoY",
   revenueQoq: "매출 QoQ",
@@ -114,6 +115,38 @@ function byDefault(
   );
 }
 
+const REC = constants.recommendation;
+/** 추천 정렬 규칙을 화면에 그대로 적는 한 줄. 가중치는 constants.json에서 읽는다. */
+const RECOMMENDATION_RULE =
+  `시스템 규칙 점수(0~100) — 실적 가속 지속 ${REC.axis_weights.continuation} · ` +
+  `3개월 트리거 ${REC.axis_weights.trigger} · 초기 상승 구간 ${REC.axis_weights.early}. ` +
+  "측정되지 않은 신호는 분모에서 빼고, 트리거 근거가 없으면 0이다. 투자 매력도·주가반영도 값은 바꾸지 않는다. 매수 권유가 아니다.";
+const REC_AXIS_LABELS = ["실적 지속", "트리거", "초기 구간"] as const;
+
+function fmtAxis(value: number | null): string {
+  return value == null ? "–" : (value * 100).toFixed(0);
+}
+
+/** 추천 점수와 그 근거. 축 값은 0~100으로 보여 주고, 근거 문장은 펼쳐서 본다. */
+function RecommendationCell({ row }: { row: DiscoveryRow }) {
+  if (row.recScore == null) {
+    return <span className="text-xs text-white" title="실적 지속·초기 구간 신호가 모두 미측정">미측정</span>;
+  }
+  return (
+    <details className="text-left">
+      <summary className="cursor-pointer list-none text-right">
+        <span className="font-bold text-[#f7c948]">{row.recScore.toFixed(0)}</span>
+        <span className="ml-1 block text-[10px] font-normal text-white">
+          {row.recAxes.map((value, index) => `${REC_AXIS_LABELS[index]} ${fmtAxis(value)}`).join(" · ")}
+        </span>
+      </summary>
+      <ul className="mt-1 list-disc space-y-0.5 pl-4 text-[11px] font-normal leading-4 text-white">
+        {row.recReasons.map((reason) => <li key={reason}>{reason}</li>)}
+      </ul>
+    </details>
+  );
+}
+
 /**
  * 정렬 키 → 그 행의 값. **없으면 `null`이지 0이 아니다.**
  *
@@ -122,6 +155,7 @@ function byDefault(
  */
 function sortValue(r: DiscoveryRow, key: SortKey): number | null {
   switch (key) {
+    case "rec": return r.recScore;
     case "score": return r.score;
     case "revenueYoy": return r.revenueYoy;
     case "revenueQoq": return r.revenueQoq;
@@ -703,11 +737,11 @@ export default function DiscoveryTable({
                 <span className="rounded-full border border-emerald-500/40 bg-emerald-400/10 px-3 py-1 font-bold text-emerald-200">● 자동 계산 정상</span>
                 <span className="rounded-full border border-slate-600 bg-slate-900/70 px-3 py-1 text-white">🇺🇸 미국 최근 완료 거래일 {macroContext.marketDate}</span>
                 <span className="rounded-full border border-slate-600 bg-slate-900/70 px-3 py-1 text-white">🇰🇷 한국 최근 완료 거래일 {macroContext.koreaMarketDate ?? "미수집"}</span>
-                <span className="rounded-full border border-slate-600 bg-slate-900/70 px-3 py-1 text-white">🕘 {macroContext.checkedAt}</span>
+                <span className="rounded-full border border-sky-500/60 bg-sky-900/40 px-3 py-1 font-bold text-white" title={`매일 ${constants.macro_refresh.morning_hour_kst}시(미국 마감 후)·${constants.macro_refresh.afternoon_hour_kst}시(한국 마감 후) KST 자동 갱신`}>🕘 자료 갱신 {macroContext.checkedAt}</span>
               </div>
             </div>
             {macroContext.refreshOverdue && (
-              <p className="mt-3 rounded-lg border border-amber-500/40 bg-amber-400/10 px-3 py-2 text-xs font-semibold text-amber-200">⚠️ 매크로 지표 기준일을 확인하세요. 한국 평일 16시 갱신하며 공휴일에는 쉽니다.</p>
+              <p className="mt-3 rounded-lg border border-amber-500/40 bg-amber-400/10 px-3 py-2 text-xs font-semibold text-amber-200">⚠️ 매크로 자료 갱신이 늦어지고 있습니다(마지막 {macroContext.checkedAt}). 매일 {constants.macro_refresh.morning_hour_kst}시(미국 마감 후)·평일 {constants.macro_refresh.afternoon_hour_kst}시(한국 마감 후) KST에 갱신합니다.</p>
             )}
           </header>
 
@@ -716,9 +750,9 @@ export default function DiscoveryTable({
               <article className="rounded-xl border border-emerald-500/30 bg-emerald-950/20 p-4">
                 <div className="mb-2 flex items-center gap-2">
                   <span className="text-xl" aria-hidden="true">🌡️</span>
-                  <h3 className="font-extrabold text-emerald-200">저장된 시장 해설</h3>
+                  <h3 className="font-extrabold text-emerald-200">자동 시장 요약</h3>
                 </div>
-                <p className="mb-2 text-xs">해설 기준 {macroContext.commentaryCheckedAt ?? macroContext.checkedAt} · 새 해설은 상단 분석 메뉴에서 요청할 수 있습니다.</p>
+                <p className="mb-2 text-xs">요약 기준 {macroContext.checkedAt} · 같은 실행의 지수·심리 지표로 규칙에 따라 만든 문장입니다. 심층 해설은 상단 분석 메뉴에서 요청할 수 있습니다.</p>
                 <div className="grid gap-2 text-sm leading-6 text-white lg:grid-cols-2">{macroContext.summary.current.split("\n").filter(Boolean).map((line, index) => <p key={index}>{line}</p>)}</div>
               </article>
               <article className="rounded-xl border border-violet-500/30 bg-violet-950/20 p-4">
@@ -912,7 +946,7 @@ export default function DiscoveryTable({
               <span className="text-3xl drop-shadow-[0_0_12px_rgba(250,204,21,0.7)]" aria-hidden="true">🏆</span>
               <div>
                 <p className="text-[10px] font-black tracking-[0.24em] text-amber-200/75">TODAY&apos;S RANKING</p>
-                <h2 className="text-2xl font-black tracking-tight text-[#f7c948] drop-shadow-[0_2px_10px_rgba(250,204,21,0.35)] md:text-3xl">추천 정렬</h2>
+                <h2 className="text-2xl font-black tracking-tight text-[#f7c948] drop-shadow-[0_2px_10px_rgba(250,204,21,0.35)] md:text-3xl">기본 정렬</h2>
               </div>
             </div>
             <div className="hidden h-11 w-px bg-gradient-to-b from-transparent via-amber-300/70 to-transparent lg:block" />
@@ -920,7 +954,20 @@ export default function DiscoveryTable({
               {macroContext.summary.recommendedSort.replace(/^.*?:\s*/, "")}
             </p>
             {sorts.length > 0 && <span className="shrink-0 rounded-full border border-amber-300/40 bg-black/20 px-3 py-1 text-[11px] font-bold text-amber-200">현재 표는 사용자 정렬 적용 중</span>}
-            <button type="button" onClick={() => patch({ sorts: [] })} className="shrink-0 rounded-lg border border-amber-300/70 bg-amber-300 px-3 py-2 text-xs font-black text-white hover:bg-yellow-200">기본 추천 순서 복원</button>
+            <button type="button" onClick={() => patch({ sorts: [] })} className="shrink-0 rounded-lg border border-amber-300/70 bg-amber-300 px-3 py-2 text-xs font-black text-white hover:bg-yellow-200">기본 순서 복원</button>
+          </div>
+          {/* ★ 추천 정렬(ADR53): 규칙 점수 한 열로 내림차순 정렬한다. 점수·PRI 값은 그대로다. */}
+          <div className="relative mt-3 flex flex-col gap-2 border-t border-amber-300/30 pt-3 lg:flex-row lg:items-center">
+            <h3 className="shrink-0 text-lg font-black text-[#f7c948] lg:min-w-[210px]">⭐ 추천 정렬</h3>
+            <p className="text-xs leading-5 text-amber-100">
+              {RECOMMENDATION_RULE} 각 행의 <strong>추천 점수</strong>를 누르면 순위 근거가 펼쳐진다.
+            </p>
+            {sorts.length === 1 && sorts[0].key === "rec" && sorts[0].dir === "desc"
+              ? <span className="shrink-0 rounded-full border border-amber-300/40 bg-black/20 px-3 py-1 text-[11px] font-bold text-amber-200">추천 정렬 적용 중</span>
+              : <button type="button" onClick={() => patch({ sorts: [{ key: "rec", dir: "desc" }] })}
+                        className="shrink-0 rounded-lg border border-amber-300/70 bg-black/30 px-3 py-2 text-xs font-black text-amber-100 hover:bg-amber-300/20">
+                  추천 정렬 적용
+                </button>}
           </div>
         </section>
       )}
@@ -935,7 +982,7 @@ export default function DiscoveryTable({
                 종목 정보
               </th>
               <th colSpan={2} className="bg-slate-900 px-2 py-1.5 text-center">판정</th>
-              <th colSpan={13} className="border-l border-slate-700 bg-slate-900 px-3 py-1.5 text-center">실적 · 가격</th>
+              <th colSpan={14} className="border-l border-slate-700 bg-slate-900 px-3 py-1.5 text-center">실적 · 가격</th>
               <th colSpan={showTracking ? HORIZONS.length : 1}
                   className="border-l border-indigo-700/60 bg-indigo-950/70 px-3 py-1.5 text-center text-indigo-100">
                 {showTracking ? "분기실적 발표 전후 주가 변화" : "분류 근거"}
@@ -953,6 +1000,9 @@ export default function DiscoveryTable({
               <SortableTh label="투자 매력도" sortKey="score" {...sortState("score")}
                           onSort={toggleSort}
                           title="산업 성장·산업 내 위치·실적·성장 스토리·PER/F.PER·ROE·FCF를 결합한 투자 점수. 현재 주가는 주가반영도와 등급에서 별도 반영" />
+              <SortableTh label="추천 점수" sortKey="rec" {...sortState("rec")}
+                          onSort={toggleSort} tone="text-[#f7c948]"
+                          title={RECOMMENDATION_RULE} />
               {/* ★ 사용자 요청(2026-08-22): 게이트가 보는 성장률을 표에 직접 싣는다.
                   스코어만 있으면 "왜 이 점수인가"를 상세 화면에 들어가야 안다. */}
               <SortableTh label="매출 YoY" sortKey="revenueYoy" {...sortState("revenueYoy")}
@@ -1055,6 +1105,9 @@ export default function DiscoveryTable({
                 <td className="px-3 py-2 text-right font-semibold tabular-nums text-white">
                   {fmtNum(r.score)}
                 </td>
+                <td className="min-w-[150px] px-3 py-2 text-right align-top tabular-nums">
+                  <RecommendationCell row={r} />
+                </td>
                 <td className={`px-3 py-2 text-right tabular-nums ${tone(r.revenueYoy)}`}>
                   {fmtPct(r.revenueYoy)}
                 </td>
@@ -1107,7 +1160,7 @@ export default function DiscoveryTable({
             ))}
             {favoritesRestored && shown.length === 0 && (
               <tr>
-                <td colSpan={15 + (showTracking ? HORIZONS.length : 1)}
+                <td colSpan={16 + (showTracking ? HORIZONS.length : 1)}
                     className="px-3 py-8 text-center text-white">
                   {favoriteOnly
                     ? "관심 종목이 없다. 발굴 목록에서 ☆를 눌러 추가해라."

@@ -1,28 +1,53 @@
-# PRD Ref: §7/10 · ADR50 — Pro 전용·거래일16시, 자동 모델 호출 없음
+# PRD Ref: §9/10 · ADR53 — 매크로 화면 07시(미국 마감 후) 자동 갱신. 모델 호출 없음(Python 규칙만).
+# 16시(한국 마감 후) 갱신은 universe_daily가 이어서 한다.
+#
+# ★ GitHub schedule은 몇 시간씩 늦을 수 있다(T166·T228). 그래서 같은 아침에 세 번 예약하고,
+#   같은 KST 날짜·같은 미국 거래일이면 수집기가 기록을 건너뛰어 커밋이 생기지 않는다.
+#   정시가 중요해지면 docs/migrations/cron_macro_daily.sql(pg_cron → workflow_dispatch)을 적용한다.
+# ★ 커밋은 **실행한 브랜치로** 민다. 예약 실행은 기본 브랜치(main)에서만 돈다.
 name: macro_daily
+run-name: macro_daily · ${{ github.event_name == 'workflow_dispatch' && inputs.trigger || format('schedule {0}', github.event.schedule) }}
 permissions:
   contents: write
 concurrency:
-  group: macro-daily
+  group: macro-daily-${{ github.ref_name }}
   cancel-in-progress: false
+on:
+  schedule:
+  # UTC 22:05·22:45·23:35 = KST 07:05·07:45·08:35 (매일)
+  - cron: 5 22 * * *
+  - cron: 45 22 * * *
+  - cron: 35 23 * * *
+  workflow_dispatch:
+    inputs:
+      trigger:
+        description: 호출 주체(실행 이름에만 쓴다)
+        type: string
+        default: manual
 jobs:
   refresh:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    env:
+      PYTHONUNBUFFERED: '1'
     steps:
     - uses: actions/checkout@v7
-      with:
-        ref: main
     - uses: actions/setup-python@v7
       with:
         python-version: '3.12'
         cache: pip
     - run: pip install -e .
-    - run: python -m src.collectors.us_macro_daily --write
-    - name: Publish verified snapshot
-      run: "if git diff --quiet -- dashboard/lib/macro-daily.json; then\n  echo \"Same KST date and US market session; no\
-        \ update.\"\n  exit 0\nfi\ngit config user.name \"github-actions[bot]\"\ngit config user.email \"41898282+github-actions[bot]@users.noreply.github.com\"\
-        \ngit add dashboard/lib/macro-daily.json\ngit commit -m \"chore: refresh US macro snapshot\"\ngit push origin HEAD:main\n"
-    if: ${{ false }}
-'on':
-  workflow_dispatch: null
+    - name: 미국 마감 후 매크로 수집(검증 실패 시 이전 스냅샷 유지)
+      run: python -m src.collectors.us_macro_daily --morning --write
+    - name: 검증된 매크로 스냅샷 저장
+      run: |
+        if git diff --quiet -- dashboard/lib/macro-daily.json; then
+          echo "같은 KST 날짜·미국 거래일 — 갱신 없음"
+          exit 0
+        fi
+        git config user.name "github-actions[bot]"
+        git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+        git add dashboard/lib/macro-daily.json
+        git commit -m "chore: refresh US macro snapshot (07시)"
+        git pull --rebase origin "${GITHUB_REF_NAME}"
+        git push origin "HEAD:${GITHUB_REF_NAME}"

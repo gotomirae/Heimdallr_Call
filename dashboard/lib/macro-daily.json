@@ -1,6 +1,6 @@
 {
   "source": "미국·한국 전 거래일 종가: Yahoo Finance·TradingView · 통화정책: Federal Reserve · 글로벌: IMF",
-  "checkedAt": "2026-12-10 18:17 KST",
+  "checkedAt": "2026-12-10 22:56 KST",
   "marketDate": "2026-12-09",
   "koreaMarketDate": "2026-12-10",
   "items": [
@@ -2824,8 +2824,8 @@
   "recentIssues": [
     {
       "title": "Federal Reserve issues FOMC statement",
-      "url": "https://www.federalreserve.gov/newsevents/pressreleases/monetary20261028a.htm",
-      "publishedAt": "2026-10-29",
+      "url": "https://www.federalreserve.gov/newsevents/pressreleases/monetary20261209a.htm",
+      "publishedAt": "2026-12-10",
       "source": "Federal Reserve",
       "fact": "공식 발표 확인 · 세부 결과는 원문에서 확인하세요.",
       "label": "연준 정책 관련 발표",
@@ -2833,24 +2833,24 @@
       "marketImpact": "새 정책 결정인지 과거 회의 기록인지 원문을 구분합니다. 긴축적인 금리 경로는 기술주 밸류와 원화에 부담, 완화적인 경로는 부담 완화 요인이지만 경기 악화 여부를 함께 확인해야 합니다."
     },
     {
-      "title": "Personal Income and Outlays, September 2026",
-      "url": "https://www.bea.gov/news/2026/personal-income-and-outlays-september-2026",
-      "publishedAt": "2026-10-29",
+      "title": "Federal Reserve Board and Federal Open Market Committee release economic projections from the December 8-9 FOMC meeting",
+      "url": "https://www.federalreserve.gov/newsevents/pressreleases/monetary20261209b.htm",
+      "publishedAt": "2026-12-10",
+      "source": "Federal Reserve",
+      "fact": "공식 발표 확인 · 세부 결과는 원문에서 확인하세요.",
+      "label": "연준 정책 관련 발표",
+      "emoji": "🏦",
+      "marketImpact": "새 정책 결정인지 과거 회의 기록인지 원문을 구분합니다. 긴축적인 금리 경로는 기술주 밸류와 원화에 부담, 완화적인 경로는 부담 완화 요인이지만 경기 악화 여부를 함께 확인해야 합니다."
+    },
+    {
+      "title": "Real Personal Consumption Expenditures by State and Real Personal Income by State, 2025",
+      "url": "https://www.bea.gov/news/2026/real-personal-consumption-expenditures-state-and-real-personal-income-state-2025",
+      "publishedAt": "2026-12-10",
       "source": "BEA",
       "label": "미국 소비·물가 발표",
       "emoji": "🛒",
       "marketImpact": "근원 물가가 재가속하면 장기금리와 고PER 주식 부담을 확인합니다. 물가 둔화와 소비 유지가 함께 나타나면 실적이 뒷받침되는 성장주에 우호적일 수 있습니다.",
-      "fact": "PCE 물가 전월 대비 +0.5% · 근원 PCE 전월 대비 +0.3%"
-    },
-    {
-      "title": "GDP (Advance Estimate), 3rd Quarter 2026",
-      "url": "https://www.bea.gov/news/2026/gdp-advance-estimate-3rd-quarter-2026",
-      "publishedAt": "2026-10-29",
-      "source": "BEA",
-      "label": "미국 성장·기업 이익 발표",
-      "emoji": "🏭",
-      "marketImpact": "민간 최종수요·기업 이익 개선이 확인되면 수출·경기민감 업종의 실적 지속성을 점검합니다. 성장 둔화와 물가 상승이 겹치면 마진 및 밸류 부담이 커질 수 있습니다.",
-      "fact": "실질 GDP 전분기 대비 연율 +3.4%"
+      "fact": "공식 발표 확인 · 세부 결과는 원문에서 확인하세요."
     }
   ],
   "recentIssueFailures": [
@@ -2859,12 +2859,12 @@
     "https://www.bls.gov/feed/cpi.rss"
   ],
   "recentIssueWindow": {
-    "from": "2026-10-26",
-    "through": "2026-11-01"
+    "from": "2026-12-04",
+    "through": "2026-12-10"
   },
   "fearGreed": {
     "date": "2026-12-10",
-    "value": 28.8,
+    "value": 28.1,
     "label": "공포",
     "history": [
       {
@@ -3869,58 +3869,17 @@
       },
       {
         "date": "2026-12-09",
-        "value": 28.8
+        "value": 28.1
       },
       {
         "date": "2026-12-10",
-        "value": 28.8
+        "value": 28.1
       }
     ],
     "sourceUrl": "https://fearandgreedgraph.com/",
     "sourceLabel": "CNN Fear & Greed 재배포 데이터"
   },
   "nextEvents": [
-    {
-      "date": "2026-11-06",
-      "event": "미국 10월 고용",
-      "source": "BLS",
-      "url": "https://www.bls.gov/schedule/news_release/empsit.htm",
-      "watch": "고용 추세와 이전치 수정",
-      "response": "한 달 숫자보다 3개월 평균과 이전치 수정을 확인한 뒤 경기민감·방어 섹터 우선순위를 조정한다."
-    },
-    {
-      "date": "2026-11-10",
-      "event": "미국 10월 CPI",
-      "source": "BLS",
-      "url": "https://www.bls.gov/schedule/news_release/cpi.htm",
-      "watch": "서비스·주거비 물가",
-      "response": "서비스 물가가 꺾이지 않으면 밸류 부담을 낮추고, 둔화가 이어지면 F.PER 하락 종목을 우선한다."
-    },
-    {
-      "date": "2026-11-25",
-      "event": "미국 3분기 GDP 2차 추정·10월 PCE",
-      "source": "BEA",
-      "url": "https://www.bea.gov/news/schedule/full",
-      "watch": "GDP 수정·소비·근원 PCE",
-      "response": "소비 둔화와 마진 압박이 겹치는 업종은 피하고, 수요가 유지되는 제품군을 분리해 본다."
-    },
-    {
-      "date": "2026-12-04",
-      "event": "미국 11월 고용",
-      "source": "BLS",
-      "url": "https://www.bls.gov/schedule/news_release/empsit.htm",
-      "watch": "연말 고용과 임금",
-      "response": "12월 FOMC 직전 금리 기대가 과도하게 움직일 수 있어 발표 직후 추격보다 확인을 우선한다."
-    },
-    {
-      "date": "2026-12-09",
-      "event": "FOMC 금리 결정·경제전망(SEP)",
-      "source": "Federal Reserve",
-      "url": "https://www.federalreserve.gov/monetarypolicy/fomccalendars.htm",
-      "watch": "점도표·성장·물가 전망",
-      "response": "점도표 변화가 실제 이익 전망과 일치하는지 확인하고, 멀티플만 오른 종목은 비중을 보수적으로 관리한다.",
-      "important": true
-    },
     {
       "date": "2026-12-23",
       "event": "미국 3분기 GDP 3차 추정·11월 PCE",
@@ -3937,17 +3896,19 @@
   },
   "sortMode": "earnings_growth",
   "preferredSectors": [
-    "전력인프라",
-    "우주방산",
-    "조선·해운",
-    "AI",
     "반도체 장비",
+    "반도체 소재",
     "반도체 부품",
+    "AI",
+    "전력인프라",
     "통신·네트워크",
     "로봇기계",
+    "우주방산",
+    "조선·해운",
     "자동차",
     "유통·소비재",
-    "반도체 소재",
+    "반도체 DSP",
+    "반도체 OSAT",
     "반도체 IDM"
   ],
   "globalSectorTilts": [
@@ -3968,9 +3929,8 @@
   ],
   "koreaMode": "risk_on",
   "summary": {
-    "current": "🇺🇸 2026-10-30 미국 마감 · S&P 500 -1.82% / 나스닥 -2.86% / 반도체 -7.20%\n🌡️ VIX 19.42 · Fear & Greed 26.2 (공포)\n🇰🇷 2026-10-30 한국 마감 · KOSPI -3.48%, KOSDAQ -3.83%\n🧭 종합 판단 · 변동성 확대·위험 회피. 지수 방향과 실제 기업 이익을 함께 확인합니다.",
+    "current": "🇺🇸 2026-12-09 미국 마감 · S&P 500 +0.01% / 나스닥 +0.16% / 반도체 +3.29%\n🌡️ VIX 20.73 · Fear & Greed 28.1 (공포)\n🇰🇷 2026-12-10 한국 마감 · KOSPI +1.71%, KOSDAQ +1.26%\n🧭 종합 판단 · 미국 반도체 상대강세. 지수 방향과 실제 기업 이익을 함께 확인합니다.",
     "forward": "지난밤을 포함한 최근 7일 공식 발표를 확인합니다. 아래 영향 설명은 조건부 해석이며 실제 발표 결과나 확정 전망이 아닙니다.",
-    "recommendedSort": "추천 정렬: 미국·글로벌 적합 섹터 → 한국 상대강세 시장(KOSPI) → 섹터 5일 흐름 확인 → 초기 흑전·낮은 주가반영도 후보 → 높은 투자 매력도 → 낮은 주가반영도 → 낮은 내년 F.PER → 높은 내년 F.ROE → 영업이익 YoY → 등급 → 최신 분기"
-  },
-  "commentaryCheckedAt": "2026-11-01 09:25 KST"
+    "recommendedSort": "기본 정렬: 미국·글로벌 적합 섹터 → 한국 상대강세 시장(KOSPI) → 섹터 5일 흐름 확인 → 초기 흑전·낮은 주가반영도 후보 → 높은 투자 매력도 → 높은 영업이익 YoY → 높은 내년 F.ROE → 낮은 주가반영도 → 등급 → 최신 분기"
+  }
 }

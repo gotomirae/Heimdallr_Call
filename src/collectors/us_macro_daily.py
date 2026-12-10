@@ -1,4 +1,4 @@
-# PRD Ref: §9, §10 — 미국 07:00·한국 16:00 완료 거래일 매크로 스냅샷
+# PRD Ref: §9, §10 · ADR53 — 미국 07:00·한국 16:00 완료 거래일 매크로 스냅샷
 """대시보드 렌더와 분리된 매크로 수집기. 네트워크 실패 시 이전 스냅샷을 보존한다."""
 
 from __future__ import annotations
@@ -437,7 +437,7 @@ def build_context(markets: dict[str, dict], fed: dict, checked_at: datetime, fea
         "summary": {
             "current": "\n".join(current_lines),
             "forward": "지난밤을 포함한 최근 7일 공식 발표를 확인합니다. 아래 영향 설명은 조건부 해석이며 실제 발표 결과나 확정 전망이 아닙니다.",
-            "recommendedSort": "추천 정렬: " + (
+            "recommendedSort": "기본 정렬: " + (
                 f"미국·글로벌 적합 섹터 → 한국 상대강세 시장({preferred_boards[0]}) → 섹터 5일 흐름 확인 → 초기 흑전·낮은 주가반영도 후보 → 높은 투자 매력도 → 높은 영업이익 YoY → 높은 내년 F.ROE → 낮은 주가반영도 → 등급 → 최신 분기"
                 if mode == "earnings_growth" else
                 f"미국·글로벌 적합 섹터 → 한국 상대강세 시장({preferred_boards[0]}) → 섹터 5일 흐름 확인 → 초기 흑전·낮은 주가반영도 후보 → 높은 투자 매력도 → 낮은 주가반영도 → 낮은 내년 F.PER → 높은 내년 F.ROE → 영업이익 YoY → 등급 → 최신 분기"
@@ -533,9 +533,18 @@ def main() -> int:
     parser = argparse.ArgumentParser(description="미국 장 마감/연준 매크로 스냅샷")
     parser.add_argument("--write", action="store_true", help="검증 성공 시 대시보드 JSON 갱신")
     parser.add_argument("--force", action="store_true", help="같은 날 출처 선택 수정 시 재생성")
+    parser.add_argument("--morning", action="store_true",
+                        help="ADR53: 미국 장 마감 직후(07시 KST) 갱신. 한국 16시 지표 게이트 대신 07시 이후만 확인")
     args = parser.parse_args()
+    from src.config.constants import MACRO_MORNING_HOUR_KST
     from src.utils.operating_calendar import indicators_due, KST
-    if not indicators_due(datetime.now(KST)):
+    now_kst = datetime.now(KST)
+    if args.morning:
+        # 미국 완료 거래일은 한국 휴일과 무관하게 바뀐다. 같은 거래일이면 아래에서 기록을 건너뛴다.
+        if now_kst.hour < MACRO_MORNING_HOUR_KST:
+            print(f"ADR53: {MACRO_MORNING_HOUR_KST}시 KST 이전 — 미국 마감 확정 전이라 수집 없이 종료")
+            return 0
+    elif not indicators_due(now_kst):
         print("ADR50: 지표 갱신일/16시 조건 불충족 — 수집 없이 종료")
         return 0
     context = collect()
@@ -544,11 +553,12 @@ def main() -> int:
     if args.write:
         previous = json.loads(OUTPUT.read_text(encoding="utf-8")) if OUTPUT.exists() else {}
         from src.config.constants import MACRO_DYNAMIC_FIELDS
-        # Static commentary stays frozen until a user's analysis request publishes a new report.
+        # 손으로 고른 공식 전망(briefings)만 이전 값을 유지한다. 규칙 기반 요약·발표·일정은
+        # 같은 실행의 숫자와 함께 새로 쓴다(ADR53 · T314). 별도 '해설 기준 시각'은 더 이상 없다.
         for key in list(context):
             if key not in MACRO_DYNAMIC_FIELDS:
                 context[key] = previous.get(key)
-        context["commentaryCheckedAt"] = previous.get("commentaryCheckedAt", previous.get("checkedAt"))
+        context.pop("commentaryCheckedAt", None)
         if should_write_snapshot(previous, context, force=args.force):
             OUTPUT.write_text(json.dumps(context, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
             print(f"갱신: {OUTPUT}")

@@ -155,7 +155,9 @@ export default async function OutcomePage() {
   const [funds, nextConsensus] = curQ && prevQ && nextQ && yearAgoNextQ
     ? await Promise.all([
         getFundamentalsForQuarters([curQ, prevQ, yearAgoNextQ]),
-        getAllConsensusForQuarter(nextQ.year, nextQ.quarter),
+        getAllConsensusForQuarter(nextQ.year, nextQ.quarter, [
+          ...new Set([...universe.keys(), ...screensResult.rows.map((s) => s.code)]),
+        ]),
       ])
     : [[], new Map()];
 
