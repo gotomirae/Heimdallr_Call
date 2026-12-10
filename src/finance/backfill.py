@@ -26,6 +26,8 @@ from src.config.constants import (
     DART_MULTI_ACNT_MAX_CORP_CODES,
     DATA_START_QUARTER,
     DATA_START_YEAR,
+    UNPERIODED_REPORT_RETRY_HOURS,
+    UNREFLECTED_NEW_ENTRANT_LIMIT,
 )
 from src.db.supabase_client import get_client, select_all
 from src.finance.quarterize import QuarterValue
@@ -255,6 +257,92 @@ def recent_periodic_targets(days: int) -> list[dict]:
     )
 
 
+def _attachment_only(report_nm: str | None) -> bool:
+    name = "".join((report_nm or "").split())
+    return any(tag in name for tag in ("[첨부정정]", "[첨부추가]"))
+
+
+def unreflected_code_targets(days: int, *, now: datetime | None = None) -> tuple[list[str], list[str]]:
+    """분기 키로는 잡히지 않는 미반영 종목 — (신규 편입, 종목 단위로 다시 받을 보고서 제출사).
+
+    `recent_periodic_targets`는 (종목, 연도, 분기)로 대조하므로 아래가 **에러 없이 빠진다**(T310).
+    ① 시총 하한을 새로 넘어 편입된 종목: 편입 전에 낸 보고서는 조회창 밖이라 재무 이력이
+       영영 비어 있다. 실측 2026-12-09: 아이티센엔텍·KTcs·이글루·파이오링크.
+    ② 12월 결산이 아닌 회사: `period_of`가 달력분기를 추측하지 않아 (None, None)이다.
+       실측: JTC 반기보고서(2026.08)가 10/30 접수 후 40일간 미반영.
+    ③ 이름은 달력분기처럼 읽히지만 회계분기가 다른 보고서: 6월 결산의 `분기보고서 (2026.09)`는
+       (2026, 3)으로 읽히나 OpenDART에는 1분기로 실린다 — 그 키의 확정 행은 끝내 생기지 않는다.
+
+    SC: 어느 분기 행이 생길지 모르므로 종목 단위로 본다. OpenDART 구조화 재무는 접수보다 늦게
+    열릴 수 있어, 감지 후 `UNPERIODED_REPORT_RETRY_HOURS`가 지난 뒤의 갱신이 있어야 완료다
+    (그 전의 갱신은 옛 숫자를 다시 쓴 것일 수 있다). ③은 분기 키 경로가 그 시간 동안 못 채운
+    경우에만 한 번 받는다 — 시즌 피크에 두 경로가 같은 종목을 겹쳐 읽지 않게 한다.
+    """
+    now = now or datetime.now(timezone.utc)
+    cutoff = (now.date() - timedelta(days=days)).isoformat()
+    active = [
+        row for row in select_all(
+            "krx_universe", "code,corp_code,is_excluded,market_cap_krw",
+            order="market_cap_krw", desc=True,
+        )
+        if row.get("corp_code") and not row.get("is_excluded")
+    ]
+    active_codes = {row["code"] for row in active}
+
+    last_final: dict[str, str] = {}
+    final_keys: set[tuple[str, int, int]] = set()
+    known: set[str] = set()
+    for row in select_all(
+        "quarterly_fundamentals",
+        "code,fiscal_year,fiscal_quarter,is_estimate,revenue,op,updated_at",
+    ):
+        known.add(row["code"])
+        if row.get("is_estimate") is not False:
+            continue
+        updated = str(row.get("updated_at") or "")
+        if updated > last_final.get(row["code"], ""):
+            last_final[row["code"]] = updated
+        if row.get("revenue") is not None and row.get("op") is not None:
+            final_keys.add((row["code"], row["fiscal_year"], row["fiscal_quarter"]))
+
+    entrants = [row["code"] for row in active if row["code"] not in known]
+    entrants = entrants[:UNREFLECTED_NEW_ENTRANT_LIMIT]
+
+    grace = timedelta(hours=UNPERIODED_REPORT_RETRY_HOURS)
+    by_code: set[str] = set()
+    for row in select_all(
+        "earnings_disclosures",
+        "code,doc_type,report_nm,fiscal_year,fiscal_quarter,disclosed_at,detected_at",
+    ):
+        code = row.get("code")
+        if (row.get("doc_type") != "periodic" or code not in active_codes or code not in known
+                or _attachment_only(row.get("report_nm"))
+                or str(row.get("disclosed_at") or "")[:10] < cutoff):
+            continue
+        seen = _as_utc(row.get("detected_at")) or _as_utc(row.get("disclosed_at"))
+        if seen is None:
+            continue
+        perioded = row.get("fiscal_year") is not None and row.get("fiscal_quarter") is not None
+        if perioded and ((code, row["fiscal_year"], row["fiscal_quarter"]) in final_keys
+                         or now < seen + grace):
+            continue  # 분기 키 경로가 처리했거나 아직 처리 중이다
+        refreshed = _as_utc(last_final.get(code))
+        if refreshed is None or refreshed < seen + grace:
+            by_code.add(code)
+    return entrants, sorted(by_code)
+
+
+def _as_utc(value) -> datetime | None:
+    """DB 시각 문자열 → aware datetime. 날짜만 있으면 그날 0시(UTC)로 본다."""
+    if not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+
+
 def codes_from_recent_periodic(days: int) -> list[str]:
     return sorted({row["code"] for row in recent_periodic_targets(days)})
 
@@ -408,6 +496,27 @@ def _recover_periodic_income(payload, year, targets, by_corp, stats, preliminary
     return recovered
 
 
+def refresh_unreflected(days: int, years: list[int], *, save: bool) -> int:
+    entrants, unperioded = unreflected_code_targets(days)
+    print(f"신규 편입(재무 이력 없음) {len(entrants)}종목 {entrants} · "
+          f"최근 {days}일 종목 단위 재수집 대상 정기보고서 {len(unperioded)}종목 {unperioded}")
+    if not save:
+        print("(--save 미지정 — 대상만 출력했다)")
+        return 0
+    result = 0
+    # SC: `periodic_targets=[]` — 기존 저장 기준(CFS/OFS)을 고정하고 다른 기준 행을 지우지 않는다(T2).
+    if entrants:
+        result |= save_all(None, years, entrants, periodic_targets=[])
+    if unperioded:
+        # 결산월이 달라도 한 보고서는 당해·직전 사업연도 안에 있다. 과거 연도는 건드리지 않는다.
+        result |= save_all(None, years[-2:], unperioded, periodic_targets=[])
+        if result == 0:
+            from src.finance.detail import run as refresh_detail
+
+            result = refresh_detail(save=True, codes=set(unperioded), refresh=True)
+    return result
+
+
 def main() -> int:
     enable_utf8_stdout()
     parser = argparse.ArgumentParser(description="P2 분기 재무 백필")
@@ -420,6 +529,8 @@ def main() -> int:
                         help="매출이 결측인 종목만 재수집 (T39 폴백)")
     parser.add_argument("--recent-periodic-days", type=int,
                         help="최근 N일 정기보고서 제출 종목만 확정 재무로 갱신")
+    parser.add_argument("--unreflected-days", type=int,
+                        help="신규 편입 종목과 최근 N일 분기 키로 못 채운 정기보고서 제출사를 보충 (T310)")
     args = parser.parse_args()
 
     this_year = date.today().year
@@ -427,6 +538,8 @@ def main() -> int:
 
     codes = None
     periodic_targets = None
+    if args.unreflected_days:
+        return refresh_unreflected(args.unreflected_days, years, save=args.save)
     if args.recent_periodic_days:
         periodic_targets = recent_periodic_targets(args.recent_periodic_days)
         codes = sorted({row["code"] for row in periodic_targets})

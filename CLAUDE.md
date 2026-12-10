@@ -138,6 +138,8 @@ python -m pytest tests/
   4. 되돌리면 안 되는 결정은 `docs/decisions/NNN-제목.md`
 
 ## 세션 진행 상황
+- ★★ **미반영 확정 재무 보충 (2026-12-10, T310)** — 분기 키 대조가 신규 편입 종목·비12월 결산 보고서를 초록불로 건너뛰었다(4종목 재무 0행 · JTC 40일 미반영).
+  `backfill --unreflected-days 7`을 `disclosure_poll`에 추가. 운영 2026.3Q 확정 1,217 → 1,221 · 1,474 passed. `docs/sessions/2026-12-10-unreflected-financials.md`.
 - ★★ **정시 시작 = Supabase pg_cron → workflow_dispatch (2026-10-02, T228·T229)** — daily_digest 17:37·18:17·19:07 · universe_daily 06:00·16:30(+`job_runs` 게이트). schedule은 +30분 예비.
   ★ 📊요약 **하루 3건**(code=None 중복키 미작동) → `digest_date` 1일 1회 · universe_daily는 **9/21부터 미완료**(price_run 12초/종목 → 90분 취소) — 장중 겹치는 시작은 게이트가 거부.
 - ★★★ **"LLM 분석이 부실하다" — 모델이 아니라 입력이었다 (2026-08-24, 사용자 지적)**
