@@ -335,6 +335,8 @@ DISCLOSURE_INTERVAL_HOURS = 2
 # 분기 판정 불가(비12월 결산) 보고서를 감지한 뒤 OpenDART 구조화 재무를 기다리는 시간.
 UNREFLECTED_NEW_ENTRANT_LIMIT = 20
 UNPERIODED_REPORT_RETRY_HOURS = 24
+# 활성 종목의 이 비율 이상이 도달한 확정 분기를 '나와 있어야 할 분기'로 본다.
+UNREFLECTED_LAGGARD_MIN_SHARE = 0.9
 ANALYSIS_REQUEST_DAILY_LIMIT = 20
 ANALYSIS_HISTORY_MAX_ITEMS = 100
 KOREA_EXTRA_HOLIDAYS = tuple(filter(None, (optional_env("KOREA_EXTRA_HOLIDAYS", "") or "").split(",")))

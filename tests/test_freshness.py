@@ -455,6 +455,30 @@ def test_calendar_looking_report_is_left_to_keyed_path_then_refetched_once(monke
     assert _unreflected(monkeypatch, tables, "2026-11-14T13:00:00") == ([], [])
 
 
+def test_reincluded_stock_without_disclosure_row_is_refetched_weekly(monkeypatch):
+    """T310 ④ — 제외 중에 낸 보고서는 공시 행도 없다(피델릭스 실측). 뒤처진 종목으로 잡는다."""
+    universe = [{"code": f"{i:06d}", "corp_code": str(i), "is_excluded": False, "market_cap_krw": 100 - i}
+                for i in range(1, 21)]
+    funds = [_final(f"{i:06d}", 2026, 3, "2026-11-16T00:00:00+00:00") for i in range(1, 20)]
+    funds.append(_final("000020", 2026, 2, "2026-09-30T00:00:00+00:00"))
+    tables = {"krx_universe": universe, "quarterly_fundamentals": funds, "earnings_disclosures": []}
+    assert _unreflected(monkeypatch, tables, "2026-12-10T00:00:00") == ([], ["000020"])
+    # 받고 나면(새 분기가 안 생겨도) 조회창 동안 쉰다 — 결산월이 다른 종목을 매번 읽지 않는다.
+    funds[-1] = _final("000020", 2026, 2, "2026-12-10T01:00:00+00:00")
+    assert _unreflected(monkeypatch, tables, "2026-12-10T03:00:00") == ([], [])
+    assert _unreflected(monkeypatch, tables, "2026-12-18T00:00:00") == ([], ["000020"])
+
+
+def test_laggard_rule_stays_quiet_while_a_season_is_still_filling(monkeypatch):
+    """절반만 새 분기를 냈을 때 나머지를 한꺼번에 다시 읽지 않는다(기준 비율 미달)."""
+    universe = [{"code": f"{i:06d}", "corp_code": str(i), "is_excluded": False, "market_cap_krw": 100 - i}
+                for i in range(1, 21)]
+    funds = [_final(f"{i:06d}", 2026, 3, "2026-11-16T00:00:00+00:00") for i in range(1, 21)]
+    funds += [_final(f"{i:06d}", 2026, 4, "2027-03-10T00:00:00+00:00") for i in range(1, 11)]
+    tables = {"krx_universe": universe, "quarterly_fundamentals": funds, "earnings_disclosures": []}
+    assert _unreflected(monkeypatch, tables, "2027-03-12T00:00:00") == ([], [])
+
+
 def test_disclosure_poll_fills_unreflected_financials_before_screening():
     from pathlib import Path
 

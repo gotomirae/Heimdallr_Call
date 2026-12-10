@@ -27,6 +27,7 @@ from src.config.constants import (
     DATA_START_QUARTER,
     DATA_START_YEAR,
     UNPERIODED_REPORT_RETRY_HOURS,
+    UNREFLECTED_LAGGARD_MIN_SHARE,
     UNREFLECTED_NEW_ENTRANT_LIMIT,
 )
 from src.db.supabase_client import get_client, select_all
@@ -277,6 +278,11 @@ def unreflected_code_targets(days: int, *, now: datetime | None = None) -> tuple
     열릴 수 있어, 감지 후 `UNPERIODED_REPORT_RETRY_HOURS`가 지난 뒤의 갱신이 있어야 완료다
     (그 전의 갱신은 옛 숫자를 다시 쓴 것일 수 있다). ③은 분기 키 경로가 그 시간 동안 못 채운
     경우에만 한 번 받는다 — 시즌 피크에 두 경로가 같은 종목을 겹쳐 읽지 않게 한다.
+    ④ 공시 행 자체가 없는 종목: 제외 상태에서 보고서를 내고 다시 편입되면(피델릭스 실측,
+       2026-11-12 접수) 공시 목록 단계에서 버려져 ①~③ 어디에도 걸리지 않는다. 활성 종목의
+       `UNREFLECTED_LAGGARD_MIN_SHARE` 이상이 도달한 최신 확정 분기보다 뒤처졌고 조회창 동안
+       확정 재무 갱신이 없던 종목을 받는다. 받으면 갱신 시각이 찍혀 조회창만큼 쉰다 —
+       결산월이 달라 늘 뒤처져 보이는 종목도 주 1회로 묶인다.
     """
     now = now or datetime.now(timezone.utc)
     cutoff = (now.date() - timedelta(days=days)).isoformat()
@@ -307,6 +313,7 @@ def unreflected_code_targets(days: int, *, now: datetime | None = None) -> tuple
 
     entrants = [row["code"] for row in active if row["code"] not in known]
     entrants = entrants[:UNREFLECTED_NEW_ENTRANT_LIMIT]
+    laggards = _laggards(active, final_keys, last_final, now - timedelta(days=days))
 
     grace = timedelta(hours=UNPERIODED_REPORT_RETRY_HOURS)
     by_code: set[str] = set()
@@ -329,7 +336,34 @@ def unreflected_code_targets(days: int, *, now: datetime | None = None) -> tuple
         refreshed = _as_utc(last_final.get(code))
         if refreshed is None or refreshed < seen + grace:
             by_code.add(code)
-    return entrants, sorted(by_code)
+    return entrants, sorted(by_code | set(laggards))
+
+
+def _laggards(active: list[dict], final_keys: set[tuple[str, int, int]],
+              last_final: dict[str, str], stale_before: datetime) -> list[str]:
+    """대다수가 도달한 최신 확정 분기보다 뒤처졌고 최근 갱신도 없는 종목(시총 순, 상한 적용)."""
+    latest: dict[str, tuple[int, int]] = {}
+    for code, year, quarter in final_keys:
+        if (year, quarter) > latest.get(code, (0, 0)):
+            latest[code] = (year, quarter)
+    measured = [latest[row["code"]] for row in active if row["code"] in latest]
+    if not measured:
+        return []
+    # SC: 시즌 초입에는 어느 분기도 기준 비율에 못 미친다 — 그때는 분기 키 경로의 일이다.
+    reached = [q for q in set(measured)
+               if sum(1 for m in measured if m >= q) >= len(measured) * UNREFLECTED_LAGGARD_MIN_SHARE]
+    if not reached:
+        return []
+    expected = max(reached)
+    out = []
+    for row in active:
+        code = row["code"]
+        if code not in latest or latest[code] >= expected:
+            continue
+        refreshed = _as_utc(last_final.get(code))
+        if refreshed is None or refreshed < stale_before:
+            out.append(code)
+    return out[:UNREFLECTED_NEW_ENTRANT_LIMIT]
 
 
 def _as_utc(value) -> datetime | None:
