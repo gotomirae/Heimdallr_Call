@@ -1,6 +1,6 @@
 {
   "source": "미국·한국 전 거래일 종가: Yahoo Finance·TradingView · 통화정책: Federal Reserve · 글로벌: IMF",
-  "checkedAt": "2026-12-10 22:41 KST",
+  "checkedAt": "2026-12-10 22:56 KST",
   "marketDate": "2026-12-09",
   "koreaMarketDate": "2026-12-10",
   "items": [
@@ -2823,16 +2823,6 @@
   },
   "recentIssues": [
     {
-      "title": "CPI for all items decreases 0.1% in November; gasoline falls",
-      "url": "https://www.bls.gov/news.release/archives/cpi_12102026.htm",
-      "publishedAt": "2026-12-10",
-      "source": "BLS",
-      "fact": "공식 발표 확인 · 세부 결과는 원문에서 확인하세요.",
-      "label": "미국 소비·물가 발표",
-      "emoji": "🛒",
-      "marketImpact": "근원 물가가 재가속하면 장기금리와 고PER 주식 부담을 확인합니다. 물가 둔화와 소비 유지가 함께 나타나면 실적이 뒷받침되는 성장주에 우호적일 수 있습니다."
-    },
-    {
       "title": "Federal Reserve issues FOMC statement",
       "url": "https://www.federalreserve.gov/newsevents/pressreleases/monetary20261209a.htm",
       "publishedAt": "2026-12-10",
@@ -2861,26 +2851,20 @@
       "emoji": "🛒",
       "marketImpact": "근원 물가가 재가속하면 장기금리와 고PER 주식 부담을 확인합니다. 물가 둔화와 소비 유지가 함께 나타나면 실적이 뒷받침되는 성장주에 우호적일 수 있습니다.",
       "fact": "공식 발표 확인 · 세부 결과는 원문에서 확인하세요."
-    },
-    {
-      "title": "Nov. payroll employment (-6,000) essentially unchanged; jobless rate (4.0%) changes little",
-      "url": "https://www.bls.gov/news.release/archives/empsit_12042026.htm",
-      "publishedAt": "2026-12-04",
-      "source": "BLS",
-      "fact": "공식 발표 확인 · 세부 결과는 원문에서 확인하세요.",
-      "label": "미국 고용·실업률 발표",
-      "emoji": "👷",
-      "marketImpact": "고용·임금이 강하면 금리 인하 기대 약화와 성장주 밸류 부담으로 이어질 수 있습니다. 완만한 둔화는 금리 부담 완화, 급격한 둔화는 소비·기업 이익 위험으로 구분해 봅니다."
     }
   ],
-  "recentIssueFailures": [],
+  "recentIssueFailures": [
+    "https://www.bls.gov/feed/empsit.rss",
+    "https://www.bls.gov/feed/jolts.rss",
+    "https://www.bls.gov/feed/cpi.rss"
+  ],
   "recentIssueWindow": {
     "from": "2026-12-04",
     "through": "2026-12-10"
   },
   "fearGreed": {
     "date": "2026-12-10",
-    "value": 26.4,
+    "value": 28.1,
     "label": "공포",
     "history": [
       {
@@ -3885,11 +3869,11 @@
       },
       {
         "date": "2026-12-09",
-        "value": 26.4
+        "value": 28.1
       },
       {
         "date": "2026-12-10",
-        "value": 26.4
+        "value": 28.1
       }
     ],
     "sourceUrl": "https://fearandgreedgraph.com/",
@@ -3945,7 +3929,7 @@
   ],
   "koreaMode": "risk_on",
   "summary": {
-    "current": "🇺🇸 2026-12-09 미국 마감 · S&P 500 +0.01% / 나스닥 +0.16% / 반도체 +3.29%\n🌡️ VIX 20.73 · Fear & Greed 26.4 (공포)\n🇰🇷 2026-12-10 한국 마감 · KOSPI +1.71%, KOSDAQ +1.26%\n🧭 종합 판단 · 미국 반도체 상대강세. 지수 방향과 실제 기업 이익을 함께 확인합니다.",
+    "current": "🇺🇸 2026-12-09 미국 마감 · S&P 500 +0.01% / 나스닥 +0.16% / 반도체 +3.29%\n🌡️ VIX 20.73 · Fear & Greed 28.1 (공포)\n🇰🇷 2026-12-10 한국 마감 · KOSPI +1.71%, KOSDAQ +1.26%\n🧭 종합 판단 · 미국 반도체 상대강세. 지수 방향과 실제 기업 이익을 함께 확인합니다.",
     "forward": "지난밤을 포함한 최근 7일 공식 발표를 확인합니다. 아래 영향 설명은 조건부 해석이며 실제 발표 결과나 확정 전망이 아닙니다.",
     "recommendedSort": "기본 정렬: 미국·글로벌 적합 섹터 → 한국 상대강세 시장(KOSPI) → 섹터 5일 흐름 확인 → 초기 흑전·낮은 주가반영도 후보 → 높은 투자 매력도 → 높은 영업이익 YoY → 높은 내년 F.ROE → 낮은 주가반영도 → 등급 → 최신 분기"
   }
