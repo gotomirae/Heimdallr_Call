@@ -17,6 +17,8 @@ from src.collectors.dart_disclosure import (
 from src.collectors.provisional_parser import (
     check_period_plausible,
     parse_provisional,
+    q4_row_from_annual,
+    to_db_row,
     parse_unit,
 )
 
@@ -155,6 +157,43 @@ def test_quarter_comes_from_current_period_row_not_last_date():
     assert r.period_days == 91
     assert r.ok is True
     assert r.period_warning is None
+
+
+ANNUAL_ROWS = """
+  <tr><td>당기실적</td><td>2025-01-01</td><td>~</td><td>2025-12-31</td></tr>
+  <tr><td>전기실적</td><td>2024-01-01</td><td>~</td><td>2024-12-31</td></tr>
+"""
+
+
+def test_annual_only_disclosure_yields_q4_by_subtracting_confirmed_quarters():
+    """T312 — 4분기에 연간 누적만 공시하는 회사. 그대로 넣으면 4배, 버리면 3월까지 공백이다.
+
+    손계산: 픽스처 연간 매출 1,000억·영업이익 100억(억원 단위) − 확정 1~3분기
+    (200+250+300=750억, 20+25+30=75억) = 4분기 매출 250억·영업이익 25억.
+    """
+    r = parse_provisional(_html(ANNUAL_ROWS, unit="억원", body="""
+        <tr><td>매출액</td><td>1,000</td><td>900</td></tr>
+        <tr><td>영업이익</td><td>100</td><td>90</td></tr>"""), "X", disclosed_at="20260130")
+    assert r.ok is False and r.annual_only is True and to_db_row(r, "000001") is None
+    eok = 100_000_000
+    confirmed = {q: {"revenue": v * eok, "op": o * eok, "np": None}
+                 for q, v, o in ((1, 200, 20), (2, 250, 25), (3, 300, 30))}
+    row = q4_row_from_annual(r, "000001", confirmed, disclosed_at="20260130")
+    assert (row["fiscal_year"], row["fiscal_quarter"], row["is_estimate"]) == (2025, 4, True)
+    assert (row["revenue"], row["op"], row["np"]) == (250 * eok, 25 * eok, None)
+    # 확정 분기가 하나라도 없으면 추측하지 않는다
+    assert q4_row_from_annual(r, "000001", {1: confirmed[1], 2: confirmed[2]}) is None
+    # 빼고 나서 매출이 0 이하면 연간치가 아니었다 — 만들지 않는다
+    big = {q: dict(v, revenue=400 * eok) for q, v in confirmed.items()}
+    assert q4_row_from_annual(r, "000001", big) is None
+    # 공시일이 실적기간과 동떨어지면 만들지 않는다
+    assert q4_row_from_annual(r, "000001", confirmed, disclosed_at="20261130") is None
+
+
+def test_monthly_disclosure_is_not_treated_as_annual():
+    r = parse_provisional(_html(MONTHLY_ROWS), "X", disclosed_at="20260813")
+    assert r.annual_only is False
+    assert q4_row_from_annual(r, "000001", {1: {}, 2: {}, 3: {}}) is None
 
 
 def test_monthly_disclosure_is_rejected():

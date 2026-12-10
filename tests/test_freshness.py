@@ -376,3 +376,168 @@ def test_daily_refresh_keeps_consensus_but_no_automatic_report_generation():
     poll = (root / ".github/workflows/disclosure_poll.yml").read_text(encoding="utf-8")
     assert "src.collectors.consensus_run --save" in daily
     assert "src.analysis.batch" not in daily and "src.analysis.batch" not in poll
+
+
+def _unreflected(monkeypatch, tables, now):
+    from datetime import datetime, timezone
+    from src.finance import backfill
+
+    monkeypatch.setattr(backfill, "select_all", lambda table, *a, **k: tables[table])
+    return backfill.unreflected_code_targets(7, now=datetime.fromisoformat(now).replace(tzinfo=timezone.utc))
+
+
+def _final(code, year, quarter, updated, revenue=1, op=1):
+    return {"code": code, "fiscal_year": year, "fiscal_quarter": quarter, "is_estimate": False,
+            "revenue": revenue, "op": op, "updated_at": updated}
+
+
+def _report(code, name, year, quarter, disclosed, detected):
+    return {"code": code, "doc_type": "periodic", "report_nm": name, "fiscal_year": year,
+            "fiscal_quarter": quarter, "disclosed_at": disclosed, "detected_at": detected}
+
+
+def test_new_universe_entrant_without_fundamentals_is_backfilled(monkeypatch):
+    """T310 — 편입 전에 낸 보고서는 조회창 밖이라 재무 이력이 영영 비어 있었다."""
+    tables = {
+        "krx_universe": [
+            {"code": "000001", "corp_code": "1", "is_excluded": False, "market_cap_krw": 3},
+            {"code": "000002", "corp_code": "2", "is_excluded": False, "market_cap_krw": 2},
+            {"code": "000003", "corp_code": "3", "is_excluded": True, "market_cap_krw": 1},
+            {"code": "000004", "corp_code": None, "is_excluded": False, "market_cap_krw": 1},
+        ],
+        # 잠정치만 있는 종목은 이력이 있는 종목이다 — 정기보고서 경로가 맡는다.
+        "quarterly_fundamentals": [dict(_final("000001", 2026, 3, "2026-11-10T00:00:00+00:00"), is_estimate=True)],
+        "earnings_disclosures": [],
+    }
+    assert _unreflected(monkeypatch, tables, "2026-12-09T00:00:00") == (["000002"], [])
+
+
+def test_non_december_report_is_refetched_until_structured_data_settles(monkeypatch):
+    """T310 — 분기 판정 불가 보고서는 분기 키가 없어 확정 재무 갱신에서 항상 빠졌다(JTC 실측)."""
+    tables = {
+        "krx_universe": [{"code": "950170", "corp_code": "1", "is_excluded": False, "market_cap_krw": 1}],
+        "quarterly_fundamentals": [_final("950170", 2026, 1, "2026-10-03T18:44:00+00:00")],
+        "earnings_disclosures": [
+            _report("950170", "반기보고서 (2026.08)", None, None, "2026-10-30", "2026-10-30T09:00:00+00:00"),
+            _report("950170", "[첨부정정]반기보고서 (2026.08)", None, None, "2026-10-31", "2026-10-31T09:00:00+00:00"),
+        ],
+    }
+    assert _unreflected(monkeypatch, tables, "2026-10-30T11:00:00") == ([], ["950170"])
+    # 감지 직후의 갱신은 옛 숫자를 다시 쓴 것일 수 있다 — 대기 시간 안에는 계속 받는다.
+    tables["quarterly_fundamentals"] = [_final("950170", 2026, 1, "2026-10-30T11:05:00+00:00")]
+    assert _unreflected(monkeypatch, tables, "2026-10-30T13:00:00") == ([], ["950170"])
+    tables["quarterly_fundamentals"].append(_final("950170", 2026, 2, "2026-10-31T09:05:00+00:00"))
+    assert _unreflected(monkeypatch, tables, "2026-10-31T11:00:00") == ([], [])
+    # 조회창을 벗어난 보고서는 다시 읽지 않는다.
+    tables["quarterly_fundamentals"] = [_final("950170", 2026, 1, "2026-10-03T18:44:00+00:00")]
+    assert _unreflected(monkeypatch, tables, "2026-11-09T00:00:00") == ([], [])
+
+
+def test_calendar_looking_report_is_left_to_keyed_path_then_refetched_once(monkeypatch):
+    """T310 — 6월 결산의 `분기보고서 (2026.09)`는 (2026, 3)으로 읽히지만 그 키의 행은 생기지 않는다."""
+    tables = {
+        "krx_universe": [
+            {"code": "000001", "corp_code": "1", "is_excluded": False, "market_cap_krw": 2},
+            {"code": "000002", "corp_code": "2", "is_excluded": False, "market_cap_krw": 1},
+        ],
+        "quarterly_fundamentals": [
+            _final("000001", 2026, 3, "2026-11-13T10:00:00+00:00"),  # 12월 결산: 키가 채워졌다
+            _final("000002", 2026, 1, "2026-11-13T10:00:00+00:00"),  # 6월 결산: 1분기로 실렸다
+        ],
+        "earnings_disclosures": [
+            _report("000001", "분기보고서 (2026.09)", 2026, 3, "2026-11-13", "2026-11-13T09:00:00+00:00"),
+            _report("000002", "분기보고서 (2026.09)", 2026, 3, "2026-11-13", "2026-11-13T09:00:00+00:00"),
+        ],
+    }
+    assert _unreflected(monkeypatch, tables, "2026-11-13T12:00:00") == ([], [])
+    assert _unreflected(monkeypatch, tables, "2026-11-14T10:00:00") == ([], ["000002"])
+    tables["quarterly_fundamentals"][1] = _final("000002", 2026, 1, "2026-11-14T11:00:00+00:00")
+    assert _unreflected(monkeypatch, tables, "2026-11-14T13:00:00") == ([], [])
+
+
+def test_reincluded_stock_without_disclosure_row_is_refetched_weekly(monkeypatch):
+    """T310 ④ — 제외 중에 낸 보고서는 공시 행도 없다(피델릭스 실측). 뒤처진 종목으로 잡는다."""
+    universe = [{"code": f"{i:06d}", "corp_code": str(i), "is_excluded": False, "market_cap_krw": 100 - i}
+                for i in range(1, 21)]
+    funds = [_final(f"{i:06d}", 2026, 3, "2026-11-16T00:00:00+00:00") for i in range(1, 20)]
+    funds.append(_final("000020", 2026, 2, "2026-09-30T00:00:00+00:00"))
+    tables = {"krx_universe": universe, "quarterly_fundamentals": funds, "earnings_disclosures": []}
+    assert _unreflected(monkeypatch, tables, "2026-12-10T00:00:00") == ([], ["000020"])
+    # 받고 나면(새 분기가 안 생겨도) 조회창 동안 쉰다 — 결산월이 다른 종목을 매번 읽지 않는다.
+    funds[-1] = _final("000020", 2026, 2, "2026-12-10T01:00:00+00:00")
+    assert _unreflected(monkeypatch, tables, "2026-12-10T03:00:00") == ([], [])
+    assert _unreflected(monkeypatch, tables, "2026-12-18T00:00:00") == ([], ["000020"])
+
+
+def test_laggard_rule_stays_quiet_while_a_season_is_still_filling(monkeypatch):
+    """절반만 새 분기를 냈을 때 나머지를 한꺼번에 다시 읽지 않는다(기준 비율 미달)."""
+    universe = [{"code": f"{i:06d}", "corp_code": str(i), "is_excluded": False, "market_cap_krw": 100 - i}
+                for i in range(1, 21)]
+    funds = [_final(f"{i:06d}", 2026, 3, "2026-11-16T00:00:00+00:00") for i in range(1, 21)]
+    funds += [_final(f"{i:06d}", 2026, 4, "2027-03-10T00:00:00+00:00") for i in range(1, 11)]
+    tables = {"krx_universe": universe, "quarterly_fundamentals": funds, "earnings_disclosures": []}
+    assert _unreflected(monkeypatch, tables, "2027-03-12T00:00:00") == ([], [])
+
+
+def _basis_row(fs_div, year, quarter, revenue=10, op=1, estimate=False):
+    return {"code": "000001", "fiscal_year": year, "fiscal_quarter": quarter, "fs_div": fs_div,
+            "is_estimate": estimate, "revenue": revenue, "op": op}
+
+
+def test_basis_switch_replaces_whole_history_only_when_yoy_survives():
+    """T311 — 연결을 그만 낸 회사는 이력 전체를 별도로 바꾼다. 한 분기만 섞지 않는다(T2)."""
+    from src.finance.backfill import basis_switch_rows
+
+    old = [_basis_row("CFS", 2025, q) for q in (1, 2, 3, 4)] + [_basis_row("CFS", 2026, q) for q in (1, 2)]
+    new = [_basis_row("OFS", 2025, q) for q in (1, 2, 3, 4)] + [_basis_row("OFS", 2026, q) for q in (1, 2, 3)]
+    assert basis_switch_rows(old, new, (2026, 3)) == new
+    # 지금 기준에 그 분기가 이미 있으면 바꿀 이유가 없다
+    assert basis_switch_rows(old + [_basis_row("CFS", 2026, 3)], new, (2026, 3)) is None
+    # 잠정치만 있는 것은 '있다'가 아니다 — 확정치가 다른 기준으로만 나왔으면 바꾼다
+    assert basis_switch_rows(old + [_basis_row("CFS", 2026, 3, estimate=True)], new, (2026, 3)) == new
+    # 전년 동분기가 없으면 YoY가 안 선다 — 그대로 둔다
+    assert basis_switch_rows(old, [r for r in new if (r["fiscal_year"], r["fiscal_quarter"]) != (2025, 3)], (2026, 3)) is None
+    # 새 기준에도 그 분기가 없거나 영업이익이 결측이면 그대로 둔다
+    assert basis_switch_rows(old, new[:-1], (2026, 3)) is None
+    assert basis_switch_rows(old, new[:-1] + [_basis_row("OFS", 2026, 3, op=None)], (2026, 3)) is None
+    # 새 행에 두 기준이 섞였거나 같은 기준이면 거부한다
+    assert basis_switch_rows(old, new + [_basis_row("CFS", 2024, 4)], (2026, 3)) is None
+    assert basis_switch_rows(old, [dict(r, fs_div="CFS") for r in new], (2026, 3)) is None
+
+
+def test_late_detected_periodic_report_is_a_flash_candidate(monkeypatch):
+    """T310 — 공시일이 창 밖이어도 이제야 감지된 보고서는 즉시 알림 대상이다."""
+    from src.notify import batch
+
+    rows = {
+        ("earnings_disclosures", "disclosed_at"): [],
+        ("earnings_disclosures", "detected_at"): [
+            {"code": "032580", "fiscal_year": 2026, "fiscal_quarter": 3, "report_nm": "[기재정정]분기보고서 (2026.09)"},
+            {"code": "000002", "fiscal_year": 2026, "fiscal_quarter": 3, "report_nm": "[첨부추가]분기보고서 (2026.09)"},
+            {"code": "000003", "fiscal_year": None, "fiscal_quarter": None, "report_nm": "분기보고서 (2026.10)"},
+        ],
+        ("quarterly_fundamentals", "disclosed_at"): [],
+    }
+
+    class Query:
+        def __init__(self, table): self.table, self.since = table, None
+        def select(self, *_): return self
+        def gte(self, column, _): self.since = column; return self
+        def eq(self, *_): return self
+        def order(self, *_): return self
+        def range(self, *_): return self
+        def execute(self): return type("R", (), {"data": rows[(self.table, self.since)]})()
+
+    monkeypatch.setattr(batch, "get_client", lambda: type("C", (), {"table": lambda self, t: Query(t)})())
+    assert batch.recent_flash_periods(7) == {("032580", 2026, 3)}
+
+
+def test_disclosure_poll_fills_unreflected_financials_before_screening():
+    from pathlib import Path
+
+    import yaml
+    steps = yaml.safe_load((Path(__file__).parents[1] / ".github/workflows/disclosure_poll.yml").read_text(encoding="utf-8"))["jobs"]["poll"]["steps"]
+    runs = [s.get("run", "") for s in steps]
+    fill = next(i for i, r in enumerate(runs) if "--unreflected-days" in r)
+    assert steps[fill]["continue-on-error"] and runs[fill].startswith("timeout ")
+    assert fill < next(i for i, r in enumerate(runs) if "src.finance.enrich" in r)

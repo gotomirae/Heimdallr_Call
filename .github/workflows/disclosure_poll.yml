@@ -39,6 +39,11 @@ jobs:
     - name: 정기보고서 감지 · 확정 재무 갱신
       if: steps.season.outputs.run == 'true'
       run: python -m src.finance.backfill --save --recent-periodic-days 7
+    - name: 신규 편입 · 비12월 결산 확정 재무 보충
+      # T310: 분기 키 대조로는 잡히지 않는 종목. 실패해도 알림까지는 가야 한다.
+      if: steps.season.outputs.run == 'true'
+      continue-on-error: true
+      run: timeout --kill-after=10s 5m python -m src.finance.backfill --save --unreflected-days 7
     - name: 파생지표
       if: steps.season.outputs.run == 'true'
       run: python -m src.finance.enrich --save

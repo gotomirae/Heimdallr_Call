@@ -26,6 +26,10 @@ from src.config.constants import (
     DART_MULTI_ACNT_MAX_CORP_CODES,
     DATA_START_QUARTER,
     DATA_START_YEAR,
+    UNPERIODED_REPORT_RETRY_HOURS,
+    UNREFLECTED_DISCLOSURE_LOOKBACK_DAYS,
+    UNREFLECTED_LAGGARD_MIN_SHARE,
+    UNREFLECTED_NEW_ENTRANT_LIMIT,
 )
 from src.db.supabase_client import get_client, select_all
 from src.finance.quarterize import QuarterValue
@@ -255,6 +259,244 @@ def recent_periodic_targets(days: int) -> list[dict]:
     )
 
 
+def _attachment_only(report_nm: str | None) -> bool:
+    name = "".join((report_nm or "").split())
+    return any(tag in name for tag in ("[첨부정정]", "[첨부추가]"))
+
+
+def unreflected_code_targets(days: int, *, now: datetime | None = None) -> tuple[list[str], list[str]]:
+    """분기 키로는 잡히지 않는 미반영 종목 — (신규 편입, 종목 단위로 다시 받을 보고서 제출사).
+
+    `recent_periodic_targets`는 (종목, 연도, 분기)로 대조하므로 아래가 **에러 없이 빠진다**(T310).
+    ① 시총 하한을 새로 넘어 편입된 종목: 편입 전에 낸 보고서는 조회창 밖이라 재무 이력이
+       영영 비어 있다. 실측 2026-12-09: 아이티센엔텍·KTcs·이글루·파이오링크.
+    ② 12월 결산이 아닌 회사: `period_of`가 달력분기를 추측하지 않아 (None, None)이다.
+       실측: JTC 반기보고서(2026.08)가 10/30 접수 후 40일간 미반영.
+    ③ 이름은 달력분기처럼 읽히지만 회계분기가 다른 보고서: 6월 결산의 `분기보고서 (2026.09)`는
+       (2026, 3)으로 읽히나 OpenDART에는 1분기로 실린다 — 그 키의 확정 행은 끝내 생기지 않는다.
+
+    SC: 어느 분기 행이 생길지 모르므로 종목 단위로 본다. OpenDART 구조화 재무는 접수보다 늦게
+    열릴 수 있어, 감지 후 `UNPERIODED_REPORT_RETRY_HOURS`가 지난 뒤의 갱신이 있어야 완료다
+    (그 전의 갱신은 옛 숫자를 다시 쓴 것일 수 있다). ③은 분기 키 경로가 그 시간 동안 못 채운
+    경우에만 한 번 받는다 — 시즌 피크에 두 경로가 같은 종목을 겹쳐 읽지 않게 한다.
+    ④ 공시 행 자체가 없는 종목: 제외 상태에서 보고서를 내고 다시 편입되면(피델릭스 실측,
+       2026-11-12 접수) 공시 목록 단계에서 버려져 ①~③ 어디에도 걸리지 않는다. 활성 종목의
+       `UNREFLECTED_LAGGARD_MIN_SHARE` 이상이 도달한 최신 확정 분기보다 뒤처졌고 조회창 동안
+       확정 재무 갱신이 없던 종목을 받는다. 받으면 갱신 시각이 찍혀 조회창만큼 쉰다 —
+       결산월이 달라 늘 뒤처져 보이는 종목도 주 1회로 묶인다.
+    """
+    now = now or datetime.now(timezone.utc)
+    cutoff = (now.date() - timedelta(days=days)).isoformat()
+    active = [
+        row for row in select_all(
+            "krx_universe", "code,corp_code,is_excluded,market_cap_krw",
+            order="market_cap_krw", desc=True,
+        )
+        if row.get("corp_code") and not row.get("is_excluded")
+    ]
+    active_codes = {row["code"] for row in active}
+
+    last_final: dict[str, str] = {}
+    final_keys: set[tuple[str, int, int]] = set()
+    known: set[str] = set()
+    for row in select_all(
+        "quarterly_fundamentals",
+        "code,fiscal_year,fiscal_quarter,is_estimate,revenue,op,updated_at",
+    ):
+        known.add(row["code"])
+        if row.get("is_estimate") is not False:
+            continue
+        updated = str(row.get("updated_at") or "")
+        if updated > last_final.get(row["code"], ""):
+            last_final[row["code"]] = updated
+        if row.get("revenue") is not None and row.get("op") is not None:
+            final_keys.add((row["code"], row["fiscal_year"], row["fiscal_quarter"]))
+
+    entrants = [row["code"] for row in active if row["code"] not in known]
+    entrants = entrants[:UNREFLECTED_NEW_ENTRANT_LIMIT]
+    laggards = _laggards(active, final_keys, last_final, now - timedelta(days=days))
+
+    grace = timedelta(hours=UNPERIODED_REPORT_RETRY_HOURS)
+    by_code: set[str] = set()
+    for row in select_all(
+        "earnings_disclosures",
+        "code,doc_type,report_nm,fiscal_year,fiscal_quarter,disclosed_at,detected_at",
+    ):
+        code = row.get("code")
+        if (row.get("doc_type") != "periodic" or code not in active_codes or code not in known
+                or _attachment_only(row.get("report_nm"))
+                or str(row.get("disclosed_at") or "")[:10] < cutoff):
+            continue
+        seen = _as_utc(row.get("detected_at")) or _as_utc(row.get("disclosed_at"))
+        if seen is None:
+            continue
+        perioded = row.get("fiscal_year") is not None and row.get("fiscal_quarter") is not None
+        if perioded and ((code, row["fiscal_year"], row["fiscal_quarter"]) in final_keys
+                         or now < seen + grace):
+            continue  # 분기 키 경로가 처리했거나 아직 처리 중이다
+        refreshed = _as_utc(last_final.get(code))
+        if refreshed is None or refreshed < seen + grace:
+            by_code.add(code)
+    return entrants, sorted(by_code | set(laggards))
+
+
+def _expected_quarter(latest_quarters: list[tuple[int, int]]) -> tuple[int, int] | None:
+    """활성 종목의 `UNREFLECTED_LAGGARD_MIN_SHARE` 이상이 확정치로 도달한 가장 최근 분기."""
+    reached = [q for q in set(latest_quarters)
+               if sum(1 for m in latest_quarters if m >= q)
+               >= len(latest_quarters) * UNREFLECTED_LAGGARD_MIN_SHARE]
+    return max(reached) if reached else None
+
+
+def basis_switch_rows(
+    old_rows: list[dict], new_rows: list[dict], expected: tuple[int, int],
+) -> list[dict] | None:
+    """회사가 저장 기준(연결/별도)의 재무제표를 더 내지 않을 때 **이력 전체**를 다른 기준으로 바꾼다.
+
+    T311: 종속회사가 없어져 연결을 그만 내면(디바이스·경동도시가스 2026.3Q 실측) 기준 고정(T2)
+    때문에 그 종목의 새 분기가 영영 들어오지 않는다. 한 분기만 다른 기준으로 채우면 T2 위반이므로
+    전부 바꾸거나 그대로 둔다. SC: 바꾸는 조건은 셋 다 —
+    ① 지금 기준에는 나와 있어야 할 분기(`expected`)의 확정 행이 없다
+    ② 새 기준에는 그 분기와 **전년 동분기**의 매출·영업이익이 모두 있다(YoY가 선다)
+    ③ 새 기준 행이 한 가지 기준으로만 이뤄져 있다
+    조건이 안 되면 None — 추측해서 섞지 않는다.
+    """
+    def measured(rows: list[dict]) -> set[tuple[int, int]]:
+        return {(r["fiscal_year"], r["fiscal_quarter"]) for r in rows
+                if r.get("is_estimate") is False and r.get("revenue") is not None and r.get("op") is not None}
+
+    if expected in measured(old_rows):
+        return None
+    bases = {r["fs_div"] for r in new_rows}
+    if len(bases) != 1 or bases & {r["fs_div"] for r in old_rows}:
+        return None
+    have = measured(new_rows)
+    year, quarter = expected
+    return new_rows if {expected, (year - 1, quarter)} <= have else None
+
+
+def _switch_abandoned_basis(codes: list[str], years: list[int]) -> list[str]:
+    """보충 후에도 뒤처진 종목 중 `basis_switch_rows` 조건을 채운 종목의 기준을 바꾼다."""
+    active = {
+        row["code"]: row["corp_code"] for row in select_all("krx_universe", "code,corp_code,is_excluded")
+        if row.get("corp_code") and not row.get("is_excluded")
+    }
+    existing: dict[str, list[dict]] = defaultdict(list)
+    latest: dict[str, tuple[int, int]] = {}
+    for row in select_all(
+        "quarterly_fundamentals",
+        "code,fiscal_year,fiscal_quarter,fs_div,is_estimate,revenue,op",
+    ):
+        if row["code"] not in active:
+            continue
+        existing[row["code"]].append(row)
+        if row.get("is_estimate") is False and row.get("revenue") is not None and row.get("op") is not None:
+            key = (row["fiscal_year"], row["fiscal_quarter"])
+            if key > latest.get(row["code"], (0, 0)):
+                latest[row["code"]] = key
+    expected = _expected_quarter(list(latest.values()))
+    if expected is None:
+        return []
+
+    switched: list[str] = []
+    db = get_client()
+    for code in codes:
+        old_rows = existing.get(code) or []
+        bases = {r["fs_div"] for r in old_rows}
+        if code not in active or len(bases) != 1 or latest.get(code, (0, 0)) >= expected:
+            continue
+        old = bases.pop()
+        new = "OFS" if old == "CFS" else "CFS"
+        corp = active[code]
+        stats = FetchStats(fs_div_fixed={corp: new})
+        new_rows: list[dict] = []
+        for year in sorted(years, reverse=True):
+            company = collect_year([corp], year, stats=stats, fs_div_by_corp={corp: new}).get(corp)
+            if company is not None:
+                new_rows.extend(_rows_for_db(company, code, year))
+        accepted = basis_switch_rows(old_rows, new_rows, expected)
+        if accepted is None:
+            continue
+        db.table("quarterly_fundamentals").upsert(
+            accepted, on_conflict="code,fiscal_year,fiscal_quarter,fs_div",
+        ).execute()
+        removed = db.table("quarterly_fundamentals").delete().eq("code", code).eq("fs_div", old).execute()
+        print(f"  ★ 기준 전환 {code}: {old} → {new} · {len(accepted)}행 저장 · "
+              f"{old} {len(removed.data or [])}행 삭제 (T311)")
+        switched.append(code)
+    return switched
+
+
+def _record_missing_disclosures(codes: list[str], today: date) -> int:
+    """보충한 종목의 정기보고서 공시 행을 되찾는다 — 발췌·즉시 알림이 이 행을 읽는다.
+
+    SC: 이미 있는 행은 건드리지 않는다. `detected_at`은 새 행에만 찍혀 '이제야 알게 된
+    보고서'를 가려낸다(즉시 알림이 이 시각을 본다).
+    """
+    from src.collectors.dart_disclosure import company_periodic_reports, period_of
+
+    corp = {row["code"]: row["corp_code"] for row in select_all("krx_universe", "code,corp_code")
+            if row["code"] in set(codes) and row.get("corp_code")}
+    known = {row["rcept_no"] for row in select_all("earnings_disclosures", "rcept_no,code")
+             if row["code"] in corp}
+    begin = (today - timedelta(days=UNREFLECTED_DISCLOSURE_LOOKBACK_DAYS)).strftime("%Y%m%d")
+    payload = []
+    for code, corp_code in corp.items():
+        sleep(REQUEST_INTERVAL_SEC)
+        for found in company_periodic_reports(corp_code, code, begin, today.strftime("%Y%m%d")):
+            if found.rcept_no in known:
+                continue
+            year, quarter = period_of(found.report_nm)
+            day = found.disclosed_at
+            payload.append({
+                "rcept_no": found.rcept_no, "code": code, "corp_code": corp_code,
+                "report_nm": found.report_nm, "doc_type": found.doc_type,
+                "disclosed_at": f"{day[:4]}-{day[4:6]}-{day[6:]}",
+                "fiscal_year": year, "fiscal_quarter": quarter,
+            })
+    if payload:
+        get_client().table("earnings_disclosures").upsert(
+            payload, on_conflict="rcept_no", ignore_duplicates=True,
+        ).execute()
+    return len(payload)
+
+
+def _laggards(active: list[dict], final_keys: set[tuple[str, int, int]],
+              last_final: dict[str, str], stale_before: datetime) -> list[str]:
+    """대다수가 도달한 최신 확정 분기보다 뒤처졌고 최근 갱신도 없는 종목(시총 순, 상한 적용)."""
+    latest: dict[str, tuple[int, int]] = {}
+    for code, year, quarter in final_keys:
+        if (year, quarter) > latest.get(code, (0, 0)):
+            latest[code] = (year, quarter)
+    measured = [latest[row["code"]] for row in active if row["code"] in latest]
+    if not measured:
+        return []
+    # SC: 시즌 초입에는 어느 분기도 기준 비율에 못 미친다 — 그때는 분기 키 경로의 일이다.
+    expected = _expected_quarter(measured)
+    if expected is None:
+        return []
+    out = []
+    for row in active:
+        code = row["code"]
+        if code not in latest or latest[code] >= expected:
+            continue
+        refreshed = _as_utc(last_final.get(code))
+        if refreshed is None or refreshed < stale_before:
+            out.append(code)
+    return out[:UNREFLECTED_NEW_ENTRANT_LIMIT]
+
+
+def _as_utc(value) -> datetime | None:
+    """DB 시각 문자열 → aware datetime. 날짜만 있으면 그날 0시(UTC)로 본다."""
+    if not value:
+        return None
+    try:
+        parsed = datetime.fromisoformat(str(value).replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    return parsed if parsed.tzinfo else parsed.replace(tzinfo=timezone.utc)
+
+
 def codes_from_recent_periodic(days: int) -> list[str]:
     return sorted({row["code"] for row in recent_periodic_targets(days)})
 
@@ -408,6 +650,33 @@ def _recover_periodic_income(payload, year, targets, by_corp, stats, preliminary
     return recovered
 
 
+def refresh_unreflected(days: int, years: list[int], *, save: bool) -> int:
+    entrants, unperioded = unreflected_code_targets(days)
+    print(f"신규 편입(재무 이력 없음) {len(entrants)}종목 {entrants} · "
+          f"최근 {days}일 종목 단위 재수집 대상 정기보고서 {len(unperioded)}종목 {unperioded}")
+    if not save:
+        print("(--save 미지정 — 대상만 출력했다)")
+        return 0
+    result = 0
+    # SC: `periodic_targets=[]` — 기존 저장 기준(CFS/OFS)을 고정하고 다른 기준 행을 지우지 않는다(T2).
+    if entrants:
+        result |= save_all(None, years, entrants, periodic_targets=[])
+    if unperioded:
+        # 결산월이 달라도 한 보고서는 당해·직전 사업연도 안에 있다. 과거 연도는 건드리지 않는다.
+        result |= save_all(None, years[-2:], unperioded, periodic_targets=[])
+        from src.finance.detail import run as refresh_detail
+
+        switched = _switch_abandoned_basis(unperioded, years) if result == 0 else []
+        if result == 0:
+            result = refresh_detail(save=True, codes=set(unperioded), refresh=True)
+        if switched:
+            print(f"기준 전환 {len(switched)}종목 {switched}")
+    if result == 0 and (entrants or unperioded):
+        recorded = _record_missing_disclosures(entrants + unperioded, date.today())
+        print(f"되찾은 정기보고서 공시 행 {recorded}건")
+    return result
+
+
 def main() -> int:
     enable_utf8_stdout()
     parser = argparse.ArgumentParser(description="P2 분기 재무 백필")
@@ -420,6 +689,8 @@ def main() -> int:
                         help="매출이 결측인 종목만 재수집 (T39 폴백)")
     parser.add_argument("--recent-periodic-days", type=int,
                         help="최근 N일 정기보고서 제출 종목만 확정 재무로 갱신")
+    parser.add_argument("--unreflected-days", type=int,
+                        help="신규 편입 종목과 최근 N일 분기 키로 못 채운 정기보고서 제출사를 보충 (T310)")
     args = parser.parse_args()
 
     this_year = date.today().year
@@ -427,6 +698,8 @@ def main() -> int:
 
     codes = None
     periodic_targets = None
+    if args.unreflected_days:
+        return refresh_unreflected(args.unreflected_days, years, save=args.save)
     if args.recent_periodic_days:
         periodic_targets = recent_periodic_targets(args.recent_periodic_days)
         codes = sorted({row["code"] for row in periodic_targets})
