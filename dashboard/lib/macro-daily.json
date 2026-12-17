@@ -1,8 +1,8 @@
 {
   "source": "미국·한국 전 거래일 종가: Yahoo Finance·TradingView · 통화정책: Federal Reserve · 글로벌: IMF",
-  "checkedAt": "2026-12-17 11:50 KST",
+  "checkedAt": "2026-12-17 19:20 KST",
   "marketDate": "2026-12-16",
-  "koreaMarketDate": "2026-12-16",
+  "koreaMarketDate": "2026-12-17",
   "items": [
     {
       "title": "미국 2026-12-16 전 거래일 종가 · TradingView",
@@ -17,7 +17,7 @@
     {
       "title": "Fear & Greed Index · 시장 심리",
       "url": "https://fearandgreedgraph.com/",
-      "publishedAt": "2026-12-16"
+      "publishedAt": "2026-12-17"
     },
     {
       "title": "미 연준 FOMC 성명 (2026-12-09)",
@@ -2327,14 +2327,10 @@
       ]
     },
     "kospi": {
-      "date": "2026-12-16",
-      "close": 5039.69,
-      "changePct": 0.59,
+      "date": "2026-12-17",
+      "close": 5153.66,
+      "changePct": 2.26,
       "history": [
-        {
-          "date": "2026-09-18",
-          "value": 6894.23
-        },
         {
           "date": "2026-09-21",
           "value": 7007.72
@@ -2570,18 +2566,18 @@
         {
           "date": "2026-12-16",
           "value": 5039.69
+        },
+        {
+          "date": "2026-12-17",
+          "value": 5153.66
         }
       ]
     },
     "kosdaq": {
-      "date": "2026-12-16",
-      "close": 732.52,
-      "changePct": -1.08,
+      "date": "2026-12-17",
+      "close": 743.46,
+      "changePct": 1.49,
       "history": [
-        {
-          "date": "2026-09-18",
-          "value": 827.12
-        },
         {
           "date": "2026-09-21",
           "value": 836.27
@@ -2817,6 +2813,10 @@
         {
           "date": "2026-12-16",
           "value": 732.52
+        },
+        {
+          "date": "2026-12-17",
+          "value": 743.46
         }
       ]
     }
@@ -2828,14 +2828,10 @@
     "through": "2026-12-17"
   },
   "fearGreed": {
-    "date": "2026-12-16",
+    "date": "2026-12-17",
     "value": 22.6,
     "label": "극도의 공포",
     "history": [
-      {
-        "date": "2025-12-16",
-        "value": 46.4
-      },
       {
         "date": "2025-12-17",
         "value": 37.7
@@ -3839,6 +3835,10 @@
       {
         "date": "2026-12-16",
         "value": 22.6
+      },
+      {
+        "date": "2026-12-17",
+        "value": 22.6
       }
     ],
     "sourceUrl": "https://fearandgreedgraph.com/",
@@ -3892,9 +3892,9 @@
     "KOSPI",
     "KOSDAQ"
   ],
-  "koreaMode": "mixed",
+  "koreaMode": "risk_on",
   "summary": {
-    "current": "🇺🇸 2026-12-16 미국 마감 · S&P 500 +1.17% / 나스닥 +1.48% / 반도체 +5.99%\n🌡️ VIX 23.77 · Fear & Greed 22.6 (극도의 공포)\n🇰🇷 2026-12-16 한국 마감 · KOSPI +0.59%, KOSDAQ -1.08%\n🧭 종합 판단 · 미국 반도체 상대강세. 지수 방향과 실제 기업 이익을 함께 확인합니다.",
+    "current": "🇺🇸 2026-12-16 미국 마감 · S&P 500 +1.17% / 나스닥 +1.48% / 반도체 +5.99%\n🌡️ VIX 23.77 · Fear & Greed 22.6 (극도의 공포)\n🇰🇷 2026-12-17 한국 마감 · KOSPI +2.26%, KOSDAQ +1.49%\n🧭 종합 판단 · 미국 반도체 상대강세. 지수 방향과 실제 기업 이익을 함께 확인합니다.",
     "forward": "지난밤을 포함한 최근 7일 공식 발표를 확인합니다. 아래 영향 설명은 조건부 해석이며 실제 발표 결과나 확정 전망이 아닙니다.",
     "recommendedSort": "기본 정렬: 미국·글로벌 적합 섹터 → 한국 상대강세 시장(KOSPI) → 섹터 5일 흐름 확인 → 초기 흑전·낮은 주가반영도 후보 → 높은 투자 매력도 → 높은 영업이익 YoY → 높은 내년 F.ROE → 낮은 주가반영도 → 등급 → 최신 분기"
   }
