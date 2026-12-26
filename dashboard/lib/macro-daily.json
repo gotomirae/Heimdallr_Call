@@ -1,6 +1,6 @@
 {
   "source": "미국·한국 전 거래일 종가: Yahoo Finance·TradingView · 통화정책: Federal Reserve · 글로벌: IMF",
-  "checkedAt": "2026-12-26 11:11 KST",
+  "checkedAt": "2026-12-27 07:10 KST",
   "marketDate": "2026-12-24",
   "koreaMarketDate": "2026-12-24",
   "items": [
@@ -2845,8 +2845,8 @@
   ],
   "recentIssueFailures": [],
   "recentIssueWindow": {
-    "from": "2026-12-20",
-    "through": "2026-12-26"
+    "from": "2026-12-21",
+    "through": "2026-12-27"
   },
   "fearGreed": {
     "date": "2026-12-24",
